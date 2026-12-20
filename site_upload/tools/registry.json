@@ -1,0 +1,242 @@
+{
+  "title": "Tools",
+  "generated": "2026-12-06T13:45:50+00:00",
+  "tools": [
+    {
+      "id": "bay-apartment",
+      "name": "The Bay Apartment",
+      "description": "3D walkthrough of the Haifa flat, with moods you can switch.",
+      "kind": "static",
+      "tags": [
+        "3d",
+        "interior"
+      ],
+      "language": "javascript",
+      "version": "1.0.0",
+      "href": "https://hub.taftaras.com/t/bay-apartment/",
+      "hub": true
+    },
+    {
+      "id": "bay-lighting",
+      "name": "Bay Apartment Lighting",
+      "description": "Interactive night lighting plan for the flat, with scenes, fixture schedule and electrician notes.",
+      "kind": "static",
+      "tags": [
+        "interior",
+        "lighting"
+      ],
+      "language": "javascript",
+      "version": "1.0.0",
+      "href": "https://hub.taftaras.com/t/bay-lighting/",
+      "hub": true
+    },
+    {
+      "id": "bender-fender",
+      "name": "Bender Fender",
+      "description": "Sheet metal bending tool: load a DXF or SVG outline and plan the bends.",
+      "kind": "static",
+      "tags": [
+        "sheet-metal",
+        "dxf"
+      ],
+      "language": "typescript",
+      "version": "1.0.0",
+      "href": "t/bender-fender/"
+    },
+    {
+      "id": "blame-game",
+      "name": "Who Is to Blame",
+      "description": "Who Is to Blame web app (Next.js static export).",
+      "kind": "static",
+      "tags": [
+        "game",
+        "web"
+      ],
+      "language": "typescript",
+      "version": "1.0.0",
+      "href": "t/blame-game/"
+    },
+    {
+      "id": "col-rs",
+      "name": "Colonization (desktop)",
+      "description": "Desktop build of the Colonization rewrite in Rust.",
+      "kind": "gui",
+      "tags": [
+        "game",
+        "strategy",
+        "rust"
+      ],
+      "language": "rust",
+      "version": "1.0.0",
+      "href": "https://hub.taftaras.com/#tool=col-rs",
+      "hub": true
+    },
+    {
+      "id": "col-rs-web",
+      "name": "Colonization (web)",
+      "description": "Browser build of the Colonization rewrite in Rust.",
+      "kind": "static",
+      "tags": [
+        "game",
+        "strategy",
+        "rust"
+      ],
+      "language": "rust",
+      "version": "1.0.0",
+      "href": "t/col-rs-web/"
+    },
+    {
+      "id": "dxf-layer-merger",
+      "name": "DXF Layer Merger",
+      "description": "Merges CUT, GROOVE and GRAVE layers of DXF files, with part labels placed clear of the lines.",
+      "kind": "static",
+      "tags": [
+        "dxf",
+        "sheet-metal"
+      ],
+      "language": "javascript",
+      "version": "2.0.0",
+      "href": "t/dxf-layer-merger/"
+    },
+    {
+      "id": "ez-carpentry",
+      "name": "EZ Carpentry",
+      "description": "Parametric cabinet design with cut lists, nesting, CNC export and a 3D plan.",
+      "kind": "link",
+      "tags": [
+        "cnc",
+        "design",
+        "woodwork"
+      ],
+      "language": "rust",
+      "version": "1.0.0",
+      "href": "https://taras-galper.github.io/EZ_Carpentry/"
+    },
+    {
+      "id": "ezcam",
+      "name": "ProfileCNC (ezcam)",
+      "description": "Local CNC router CAM: toolpaths and G-code.",
+      "kind": "gui",
+      "tags": [
+        "cnc",
+        "cam",
+        "gcode"
+      ],
+      "language": "rust",
+      "version": "1.0.0",
+      "href": "https://hub.taftaras.com/#tool=ezcam",
+      "hub": true
+    },
+    {
+      "id": "f35-strike-force",
+      "name": "F-35 Strike Force",
+      "description": "Arcade flight shooter in a single web page.",
+      "kind": "static",
+      "tags": [
+        "game"
+      ],
+      "language": "javascript",
+      "version": "1.0.0",
+      "href": "t/f35-strike-force/"
+    },
+    {
+      "id": "geohazit",
+      "name": "GEOHazit",
+      "description": "3D map viewer built with MapLibre and three.js.",
+      "kind": "static",
+      "tags": [
+        "map",
+        "3d"
+      ],
+      "language": "typescript",
+      "version": "1.0.0",
+      "href": "t/geohazit/"
+    },
+    {
+      "id": "glb-slimmer",
+      "name": "GLB Slimmer",
+      "description": "Makes 3D models (.glb / .gltf) light for the web - fewer triangles, WebP textures, meshopt compression - with a before/after 3D preview.",
+      "kind": "web",
+      "tags": [
+        "3d",
+        "glb",
+        "three.js",
+        "optimize",
+        "comfyui"
+      ],
+      "language": "python",
+      "version": "1.0.0",
+      "href": "https://glb-slimmer.taftaras.com/",
+      "hub": true
+    },
+    {
+      "id": "landfall",
+      "name": "Landfall",
+      "description": "Turn-based colonial strategy game in the browser.",
+      "kind": "static",
+      "tags": [
+        "game",
+        "strategy",
+        "rust"
+      ],
+      "language": "rust",
+      "version": "1.0.0",
+      "href": "t/landfall/"
+    },
+    {
+      "id": "lapshow",
+      "name": "LapShow",
+      "description": "LapShow site (Next.js static export).",
+      "kind": "static",
+      "tags": [
+        "web",
+        "showcase"
+      ],
+      "language": "typescript",
+      "version": "1.0.0",
+      "href": "t/lapshow/"
+    },
+    {
+      "id": "mymashrabiya",
+      "name": "MyMashrabiya",
+      "description": "Design mashrabiya panels, see them in your home and export DXF.",
+      "kind": "link",
+      "tags": [
+        "dxf",
+        "design",
+        "sheet-metal"
+      ],
+      "language": "typescript",
+      "version": "1.0.0",
+      "href": "https://mashrabiya-designer.mashrabiya.workers.dev/"
+    },
+    {
+      "id": "sign-studio",
+      "name": "Sign Studio",
+      "description": "Plan signage and facade cladding on location photos, draw panel joints, and prepare day or night visualizations for ChatGPT.",
+      "kind": "web",
+      "tags": [
+        "signage",
+        "cladding",
+        "visualization"
+      ],
+      "language": "node",
+      "version": "1.0.0",
+      "href": "https://sign-studio.taftaras.com/",
+      "hub": true
+    },
+    {
+      "id": "splat-viewer",
+      "name": "Splat Viewer",
+      "description": "Standalone Gaussian splat viewer from Signviz.",
+      "kind": "static",
+      "tags": [
+        "3d",
+        "signage"
+      ],
+      "language": "javascript",
+      "version": "1.0.0",
+      "href": "t/splat-viewer/"
+    }
+  ]
+}

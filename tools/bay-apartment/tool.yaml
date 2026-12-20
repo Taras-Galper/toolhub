@@ -1,0 +1,11 @@
+id: bay-apartment
+name: The Bay Apartment
+description: 3D walkthrough of the Haifa flat, with moods you can switch.
+version: 1.0.0
+language: javascript
+kind: static
+dist: dist
+private: true
+tags:
+- 3d
+- interior

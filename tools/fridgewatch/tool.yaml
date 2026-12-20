@@ -1,0 +1,10 @@
+id: fridgewatch
+name: FridgeWatch
+description: Midnight Raid — 3D kitchen diorama tower-defense game defending the fridge from midnight snackers.
+version: 1.0.0
+language: javascript
+kind: static
+dist: dist
+tags:
+- game
+- 3d

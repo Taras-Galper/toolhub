@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToolHub</title>
+<style>
+:root{
+  --bg:#14161a; --panel:#1c1f25; --panel2:#23272f; --line:#2e333d; --text:#e6e8eb; --dim:#9aa1ad;
+  --accent:#f0a030; --cli:#5aa9e6; --web:#6cc788; --gui:#c58af0; --bad:#e5604d; --ok:#6cc788;
+  --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: light){
+  :root{--bg:#f3f3f1;--panel:#fff;--panel2:#f0f0ec;--line:#dcdcd6;--text:#1c1d20;--dim:#666b74;--accent:#c87a10}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
+.logo{font-weight:700;font-size:18px;letter-spacing:.5px}
+.logo b{color:var(--accent)}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;color:var(--dim);padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--panel2);color:var(--text)}
+.badge{background:var(--accent);color:#000;border-radius:10px;padding:0 7px;font-size:12px;margin-left:4px;font-weight:600}
+.spacer{flex:1}
+input,select,textarea{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:inherit;width:100%}
+textarea{min-height:80px;font-family:var(--mono)}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover{border-color:var(--dim)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
+.btn.danger{color:var(--bad)}
+.btn.small{padding:3px 8px;font-size:12px}
+main{padding:20px;max-width:1300px;margin:0 auto}
+.toolbar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.toolbar input{max-width:320px}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:12px;padding:1px 9px;cursor:pointer;background:none;font-family:inherit}
+.tag.on{color:var(--text);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.card h3{margin:0;font-size:15px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tile{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font-weight:700;color:#111;flex:none}
+.kind{font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:600}
+.k-cli{color:var(--cli)} .k-web{color:var(--web)} .k-gui{color:var(--gui)} .k-static{color:var(--web)} .k-link{color:var(--dim)}
+.bg-cli{background:var(--cli)} .bg-web{background:var(--web)} .bg-gui{background:var(--gui)} .bg-static{background:var(--web)} .bg-link{background:var(--dim)}
+a.btn{text-decoration:none;display:inline-block}
+.card.focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.desc{color:var(--dim);font-size:13px;flex:1}
+.err{color:var(--bad);font-size:12px;font-family:var(--mono);white-space:pre-wrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;box-shadow:0 0 6px var(--ok)}
+.muted{color:var(--dim)}
+.empty{color:var(--dim);padding:40px;text-align:center;border:1px dashed var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
+th{color:var(--dim);font-weight:500}
+tr.click{cursor:pointer} tr.click:hover{background:var(--panel)}
+.st-running{color:var(--accent)} .st-done{color:var(--ok)} .st-failed,.st-lost{color:var(--bad)} .st-stopped{color:var(--dim)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0;width:min(900px,96vw);max-height:90vh}
+dialog::backdrop{background:#000a}
+.dlg-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dlg-head h2{margin:0;font-size:16px;flex:1}
+.dlg-body{padding:18px;overflow:auto;max-height:calc(90vh - 60px)}
+.field{margin-bottom:12px}
+.field label{display:block;margin-bottom:4px;font-size:13px}
+.field .hint{color:var(--dim);font-size:12px}
+pre.log{background:#0c0d10;color:#d4d7dc;font:12px/1.5 var(--mono);padding:12px;border-radius:8px;max-height:45vh;overflow:auto;white-space:pre-wrap;margin:0}
+.split{display:grid;grid-template-columns:220px 1fr;gap:14px}
+@media (max-width:700px){.split{grid-template-columns:1fr}}
+.filelist{font:12px var(--mono);max-height:60vh;overflow:auto}
+.filelist div{padding:4px 6px;border-radius:4px;cursor:pointer;word-break:break-all}
+.filelist div:hover,.filelist div.on{background:var(--panel2)}
+.add{color:var(--ok)} .chg{color:var(--accent)} .rem{color:var(--bad)}
+.notice{background:var(--panel2);border-left:3px solid var(--accent);padding:10px 12px;border-radius:6px;margin-bottom:14px;font-size:13px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Tool<b>Hub</b></div>
+  <nav>
+    <button data-tab="tools" class="on">Tools</button>
+    <button data-tab="review">Review <span id="pendingBadge"></span></button>
+    <button data-tab="runs">Runs</button>
+  </nav>
+  <div class="spacer"></div>
+  <span id="authState" class="muted" style="cursor:pointer" onclick="openToken()"></span>
+  <button class="btn small" onclick="openToken()">Token</button>
+</header>
+<main>
+  <section id="tab-tools">
+    <div class="toolbar">
+      <input id="search" placeholder="Search tools…" oninput="renderTools()">
+      <div class="tags" id="tagbar"></div>
+    </div>
+    <div class="grid" id="toolGrid"></div>
+  </section>
+  <section id="tab-review" hidden>
+    <div class="notice">Tools submitted by AI assistants or dropped into the <code>inbox</code> folder wait here. Nothing runs until you approve it — open each one and read the code first.</div>
+    <div id="pendingList"></div>
+  </section>
+  <section id="tab-runs" hidden>
+    <table><thead><tr><th>Started</th><th>Tool</th><th>By</th><th>Status</th><th>Outputs</th></tr></thead><tbody id="runRows"></tbody></table>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="dlg-head"><h2 id="dlgTitle"></h2><button class="btn small" onclick="closeDlg()">Close</button></div><div class="dlg-body" id="dlgBody"></div></dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const when = s => String(s || "").replace("T", " ");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let TOKEN = ""; try { TOKEN = localStorage.getItem("toolhub_admin") || ""; } catch(e) {}
+// clean whatever was pasted: whitespace, quotes, "admin_token:" prefix, invisible characters
+function cleanToken(v) {
+  v = String(v || "").replace(/^\s*admin_token\s*:\s*/i, "").trim().replace(/^['"]|['"]$/g, "");
+  return v.replace(/[^A-Za-z0-9_\-]/g, "");
+}
+function storeToken(t) {
+  TOKEN = t;
+  try { localStorage.setItem("toolhub_admin", t); return true; } catch(e) { return false; }
+}
+// one-click login: http://host:8800/#token=XXXX
+function tokenFromLink() {
+  const m = location.hash.match(/token=([^&]+)/);
+  if (!m) return false;
+  storeToken(cleanToken(decodeURIComponent(m[1])));
+  history.replaceState(null, "", location.pathname);
+  return true;
+}
+tokenFromLink();
+window.addEventListener("hashchange", () => { if (tokenFromLink()) { checkAuth(); refresh(); } });
+let tools = [], activeTag = null, pollTimer = null;
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({}, opts.headers || {}, TOKEN ? {"X-Toolhub-Token": TOKEN} : {});
+  const r = await fetch(path, opts);
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(typeof data === "object" ? JSON.stringify(data.error ?? data) : data);
+  return data;
+}
+const post = (p, body) => api(p, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+
+// ---------- tabs
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  ["tools", "review", "runs"].forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
+  refresh();
+});
+
+// ---------- auth
+async function checkAuth() {
+  let w = {role: null};
+  try { w = await api("/api/whoami"); } catch (e) { console.error(e); }
+  $("#authState").innerHTML = w.role === "admin" ? '<span style="color:var(--ok)">●</span> owner'
+    : w.role === "ai" ? '<span style="color:var(--bad)">that is an AI token — use admin_token</span>'
+    : '<span style="color:var(--bad)">view only — set token</span>';
+  return w;
+}
+function openToken() {
+  showDlg("Admin token", `<p class="muted">Paste the <code>admin_token</code> from <code>config.yaml</code>. It is saved in this browser only, so you need to do this once per device.</p>
+    <p class="muted">Easier: the hub window prints an <b>owner login link</b> — open it once on each device.</p>
+    <div class="field"><input id="tokIn" type="text" autocomplete="off" spellcheck="false" placeholder="admin_token" value="${esc(TOKEN)}"></div>
+    <div id="tokMsg" class="field"></div>
+    <button class="btn primary" onclick="saveToken()">Save</button>`);
+}
+async function saveToken() {
+  const t = cleanToken($("#tokIn").value);
+  const msg = $("#tokMsg");
+  if (!t) { msg.innerHTML = '<span class="err">Paste the token first.</span>'; return; }
+  const stored = storeToken(t);
+  const w = await checkAuth();
+  if (w.role === "admin") {
+    msg.innerHTML = stored ? '<span style="color:var(--ok)">Saved — you are the owner.</span>'
+      : '<span style="color:var(--accent)">Works, but this browser blocks saving (private mode?) — you will need to enter it again next time.</span>';
+    refresh(); setTimeout(closeDlg, 900);
+  } else if (w.role === "ai") {
+    msg.innerHTML = '<span class="err">That is one of the AI publish tokens. Use the value after <b>admin_token:</b> in config.yaml.</span>';
+  } else {
+    msg.innerHTML = '<span class="err">The hub did not accept this token. Check you copied the whole value after <b>admin_token:</b>, and that this is the config.yaml in the same folder the hub runs from.</span>';
+  }
+}
+
+// ---------- tools
+function tile(t) {
+  const letter = (t.name || t.folder || "?").trim()[0].toUpperCase();
+  return `<div class="tile bg-${esc(t.kind || "cli")}">${esc(letter)}</div>`;
+}
+function renderTags() {
+  const all = [...new Set(tools.flatMap(t => t.tags || []))].sort();
+  $("#tagbar").innerHTML = all.map(g => `<button class="tag ${g === activeTag ? "on" : ""}" onclick="activeTag=${g === activeTag ? "null" : `'${esc(g)}'`};renderTools()">${esc(g)}</button>`).join("");
+}
+function renderTools() {
+  renderTags();
+  const q = $("#search").value.toLowerCase();
+  const list = tools.filter(t => (!activeTag || (t.tags || []).includes(activeTag)) &&
+    (!q || JSON.stringify([t.name, t.description, t.tags, t.language]).toLowerCase().includes(q)));
+  if (!list.length) { $("#toolGrid").innerHTML = `<div class="empty">No tools yet. Put a folder with a <code>tool.yaml</code> in <code>tools/</code>, or ask an AI to publish one.</div>`; return; }
+  $("#toolGrid").innerHTML = list.map(t => {
+    const running = t.running && t.running.length;
+    let action = "";
+    if (!t.errors.length) {
+      if (t.kind === "static") action = `<a class="btn primary" href="/t/${esc(t.id)}/" target="_blank">Open</a>`;
+      else if (t.kind === "link") action = `<a class="btn primary" href="${esc(t.url)}" target="_blank" rel="noopener">Open</a>`;
+      else if (t.kind === "web" && webDomain && location.hostname.endsWith("." + webDomain)) action = `<button class="btn primary" onclick="openWeb('${t.id}')">Open</button>` + (running ? `<button class="btn" onclick="stopTool('${t.id}')">Stop</button>` : "");
+      else if (t.kind === "web") action = running ? `<button class="btn primary" onclick="openWeb('${t.id}')">Open</button><button class="btn" onclick="stopTool('${t.id}')">Stop</button>` : `<button class="btn primary" onclick="runTool('${t.id}')">Start</button>`;
+      else if (t.kind === "gui") action = `<button class="btn primary" onclick="runTool('${t.id}')">Launch on host</button>`;
+      else action = `<button class="btn primary" onclick="runTool('${t.id}')">Run</button>`;
+    }
+    return `<div class="card${t.id === focusedId ? " focus" : ""}" id="tool-${esc(t.id)}">
+      <div class="row">${tile(t)}<div style="flex:1"><h3>${esc(t.name || t.folder)} ${running ? '<span class="dot" title="running"></span>' : ""}</h3>
+      <span class="kind k-${esc(t.kind)}">${esc(t.kind || "?")}</span> ${t.language ? `<span class="muted"> · ${esc(t.language)}</span>` : ""}${t.version ? `<span class="muted"> · v${esc(t.version)}</span>` : ""}</div></div>
+      <div class="desc">${esc(t.description || "")}</div>
+      ${t.errors.length ? `<div class="err">${esc(t.errors.join("\n"))}</div>` : ""}
+      <div class="tags">${(t.tags || []).map(g => `<span class="tag">${esc(g)}</span>`).join("")}</div>
+      <div class="row">${action}<span class="spacer"></span>
+        ${t.setup ? `<button class="btn small" onclick="runSetup('${t.folder}')" title="${esc(t.setup)}">Setup</button>` : ""}
+        <button class="btn small" onclick="showFiles('${t.folder}')">Files</button>
+        <button class="btn small" onclick="showVersions('${t.folder}')">History</button></div>
+    </div>`;
+  }).join("");
+}
+
+function inputField(i) {
+  const id = "in_" + i.name, label = esc(i.label || i.name) + (i.unit ? ` <span class="muted">(${esc(i.unit)})</span>` : "") + (i.required ? " *" : "");
+  const hint = i.help ? `<div class="hint">${esc(i.help)}</div>` : "";
+  const def = i.default ?? "";
+  let ctl;
+  switch (i.type || "string") {
+    case "number": ctl = `<input type="number" step="any" id="${id}" value="${esc(def)}">`; break;
+    case "integer": ctl = `<input type="number" step="1" id="${id}" value="${esc(def)}">`; break;
+    case "text": ctl = `<textarea id="${id}">${esc(def)}</textarea>`; break;
+    case "bool": ctl = `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" id="${id}" ${def ? "checked" : ""}> ${esc(i.label || i.name)}</label>`; return `<div class="field">${ctl}${hint}</div>`;
+    case "select": ctl = `<select id="${id}">${(i.options || []).map(o => `<option ${String(o) === String(def) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`; break;
+    case "file": ctl = `<input type="file" id="${id}" ${i.accept ? `accept="${esc([].concat(i.accept).join(","))}"` : ""}>`; break;
+    default: ctl = `<input id="${id}" value="${esc(def)}">`;
+  }
+  return `<div class="field"><label for="${id}">${label}</label>${ctl}${hint}</div>`;
+}
+
+function runTool(id) {
+  const t = tools.find(x => x.id === id);
+  const inputs = t.inputs || [];
+  if (!inputs.length) return submitRun(id);
+  showDlg(t.name, `${inputs.map(inputField).join("")}<button class="btn primary" onclick="submitRun('${id}')">Run</button>`);
+}
+async function submitRun(id, setup = false) {
+  const t = tools.find(x => x.id === id || x.folder === id);
+  const fd = new FormData(), vals = {};
+  if (!setup) for (const i of t.inputs || []) {
+    const el = $("#in_" + i.name); if (!el) continue;
+    if (i.type === "file") { if (el.files[0]) fd.append(i.name, el.files[0]); }
+    else vals[i.name] = i.type === "bool" ? el.checked : el.value;
+  }
+  fd.append("inputs", JSON.stringify(vals));
+  try {
+    const run = await api(`/api/tools/${t.folder}/run${setup ? "?setup=1" : ""}`, {method: "POST", body: fd});
+    if (t.kind === "gui" && !setup) { closeDlg(); toast(`${t.name} launched on the host computer`); return refresh(); }
+    showRun(run.id);
+  } catch (e) { alert(e.message); }
+}
+const runSetup = id => confirm("Run this tool's setup command on the host?") && submitRun(id, true);
+
+let webDomain = null;  // set in config.yaml; web tools then open as https://<id>.<web_domain>/ from outside the LAN
+fetch("/api/info").then(r => r.json()).then(i => { webDomain = i.web_domain; }).catch(() => {});
+function openWeb(id) {
+  if (webDomain && location.hostname.endsWith("." + webDomain)) return window.open(`https://${id}.${webDomain}/`, "_blank");
+  const run = Object.values(lastRuns).find(r => r.tool_id === id && r.status === "running" && r.port);
+  if (run) window.open(`http://${location.hostname}:${run.port}/`, "_blank");
+}
+async function stopTool(id) {
+  for (const r of Object.values(lastRuns)) if (r.tool_id === id && r.status === "running") await post(`/api/runs/${r.id}/stop`);
+  refresh();
+}
+
+// ---------- run viewer
+async function showRun(rid) {
+  clearInterval(pollTimer);
+  let offset = 0;
+  showDlg("Run", `<div id="runHead" class="row" style="margin-bottom:10px"></div><pre class="log" id="runLog"></pre><div id="runOut" style="margin-top:12px"></div>`);
+  const tick = async () => {
+    let r; try { r = await api(`/api/runs/${rid}?offset=${offset}`); } catch (e) { return; }
+    offset = r.log_offset;
+    const logEl = $("#runLog"); if (!logEl) return clearInterval(pollTimer);
+    const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+    logEl.textContent += r.log;
+    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+    $("#dlgTitle").textContent = `${r.tool_name}${r.setup ? " — setup" : ""}`;
+    const webLink = r.kind === "web" && r.status === "running" ? `<a class="btn primary" target="_blank" href="http://${location.hostname}:${r.port}/">Open on port ${r.port}</a>` : "";
+    $("#runHead").innerHTML = `<span class="st-${r.status}">● ${r.status}</span><span class="muted">by ${esc(r.by)} · ${esc(when(r.started_at))}</span><span class="spacer" style="flex:1"></span>${webLink}${r.status === "running" ? `<button class="btn danger" onclick="post('/api/runs/${rid}/stop')">Stop</button>` : ""}`;
+    $("#runOut").innerHTML = r.outputs.length ? `<b>Outputs</b><div class="row" style="margin-top:6px">${r.outputs.map(o => `<a class="btn" href="/api/runs/${rid}/out/${encodeURI(o)}" download>⬇ ${esc(o)}</a>`).join("")}</div>` : "";
+    if (r.status !== "running") { clearInterval(pollTimer); refresh(); }
+  };
+  await tick();
+  pollTimer = setInterval(tick, 1000);
+}
+
+// ---------- files & versions
+async function fileBrowser(base, files, extra = "") {
+  showDlg("", `${extra}<div class="split"><div class="filelist" id="fl">${files.map(f => `<div data-p="${esc(f.path)}">${esc(f.path)}</div>`).join("")}</div><pre class="log" id="fv" style="max-height:60vh">Select a file</pre></div>`);
+  document.querySelectorAll("#fl div").forEach(d => d.onclick = async () => {
+    document.querySelectorAll("#fl div").forEach(x => x.classList.toggle("on", x === d));
+    $("#fv").textContent = await api(`${base}/file?path=${encodeURIComponent(d.dataset.p)}`);
+  });
+  const first = document.querySelector('#fl div[data-p="tool.yaml"]') || document.querySelector("#fl div");
+  first && first.click();
+}
+async function showFiles(id) {
+  const t = await api(`/api/tools/${id}`);
+  await fileBrowser(`/api/tools/${id}`, t.files, `<div class="row" style="margin-bottom:12px"><span class="muted">tools/${esc(id)}/</span><span style="flex:1"></span><button class="btn small danger" onclick="removeTool('${id}')">Remove tool</button></div>`);
+  $("#dlgTitle").textContent = t.name || id;
+}
+async function removeTool(id) {
+  if (!confirm(`Remove ${id}? A copy is kept in versions/ so you can restore it.`)) return;
+  try { await api(`/api/tools/${id}`, {method: "DELETE"}); closeDlg(); refresh(); } catch (e) { alert(e.message); }
+}
+async function showVersions(id) {
+  const vs = await api(`/api/tools/${id}/versions`);
+  showDlg(`History — ${id}`, vs.length ? `<p class="muted">Each approved update archives the previous version. Restoring archives the current one first.</p><table>${vs.map(v => `<tr><td>${esc(v.replace(".zip", ""))}</td><td><button class="btn small" onclick="restore('${id}','${esc(v)}')">Restore</button></td></tr>`).join("")}</table>` : `<div class="empty">No earlier versions.</div>`);
+}
+async function restore(id, v) {
+  if (!confirm(`Restore ${id} to ${v}?`)) return;
+  try { await post(`/api/tools/${id}/restore`, {version: v}); closeDlg(); refresh(); toast("Restored"); } catch (e) { alert(e.message); }
+}
+
+// ---------- review
+async function renderPending() {
+  const ps = await api("/api/pending");
+  $("#pendingBadge").innerHTML = ps.length ? `<span class="badge">${ps.length}</span>` : "";
+  if ($("#tab-review").hidden) return;
+  $("#pendingList").innerHTML = ps.length ? `<div class="grid">${ps.map(p => `<div class="card">
+    <h3>${esc(p.name)} <span class="muted" style="font-weight:400">${p.is_update ? "update" : "new tool"}</span></h3>
+    <div class="muted">from <b>${esc(p.submitted_by)}</b> · ${esc(when(p.submitted_at))}</div>
+    ${p.note ? `<div class="desc">${esc(p.note)}</div>` : ""}
+    <div style="font-size:12px"><span class="add">+${p.changes.added.length}</span> <span class="chg">~${p.changes.changed.length}</span> <span class="rem">-${p.changes.removed.length}</span> files</div>
+    <div class="row"><button class="btn primary" onclick="reviewPending('${p.pid}')">Review</button></div></div>`).join("")}</div>` : `<div class="empty">Nothing waiting for review.</div>`;
+}
+async function reviewPending(pid) {
+  const p = await api(`/api/pending/${pid}`);
+  const ch = p.changes, mark = f => ch.added.includes(f) ? "add" : ch.changed.includes(f) ? "chg" : "";
+  await fileBrowser(`/api/pending/${pid}`, p.files, `<div class="row" style="margin-bottom:12px">
+    <span>from <b>${esc(p.submitted_by)}</b> · ${esc(when(p.submitted_at))} · mode ${esc(p.mode)}</span><span style="flex:1"></span>
+    <button class="btn danger" onclick="decide('${pid}','reject')">Reject</button>
+    <button class="btn primary" onclick="decide('${pid}','approve')">Approve</button></div>
+    ${p.note ? `<div class="notice">${esc(p.note)}</div>` : ""}
+    ${ch.removed.length ? `<div class="rem" style="font-size:12px;margin-bottom:8px">Removes: ${esc(ch.removed.join(", "))}</div>` : ""}`);
+  document.querySelectorAll("#fl div").forEach(d => d.classList.add(mark(d.dataset.p)));
+  $("#dlgTitle").textContent = `Review: ${p.name}`;
+}
+async function decide(pid, what) {
+  try { await post(`/api/pending/${pid}/${what}`); closeDlg(); toast(what === "approve" ? "Approved — it's on the dashboard" : "Rejected"); refresh(); }
+  catch (e) { alert(e.message); }
+}
+
+// ---------- runs
+let lastRuns = {};
+async function renderRuns() {
+  const rs = await api("/api/runs");
+  lastRuns = Object.fromEntries(rs.map(r => [r.id, r]));
+  if ($("#tab-runs").hidden) return;
+  $("#runRows").innerHTML = rs.map(r => `<tr class="click" onclick="showRun('${r.id}')"><td>${esc(when(r.started_at))}</td><td>${esc(r.tool_name)}${r.setup ? " (setup)" : ""}</td><td>${esc(r.by)}</td><td class="st-${r.status}">${esc(r.status)}</td><td>${r.outputs.length || ""}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No runs yet</td></tr>`;
+}
+
+// ---------- shell
+function showDlg(title, html) { $("#dlgTitle").textContent = title; $("#dlgBody").innerHTML = html; if (!$("#dlg").open) $("#dlg").showModal(); }
+function closeDlg() { clearInterval(pollTimer); $("#dlg").close(); }
+$("#dlg").addEventListener("close", () => clearInterval(pollTimer));
+function toast(msg) { const d = document.createElement("div"); d.textContent = msg; d.style.cssText = "position:fixed;bottom:20px;right:20px;background:var(--accent);color:#111;padding:10px 16px;border-radius:8px;font-weight:600;z-index:99"; document.body.appendChild(d); setTimeout(() => d.remove(), 2500); }
+
+async function refresh() {
+  try {
+    await renderRuns();
+    tools = await api("/api/tools");
+    renderTools();
+    await renderPending();
+  } catch (e) { console.error(e); }
+}
+// link from the public dashboard: /#tool=<id> scrolls to that tool's card
+var focusedId = (location.hash.match(/tool=([a-z0-9-]+)/) || [])[1] || null;
+checkAuth();
+refresh().then(() => { const c = focusedId && document.getElementById("tool-" + focusedId); if (c) c.scrollIntoView({block: "center"}); });
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

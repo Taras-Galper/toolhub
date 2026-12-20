@@ -1,0 +1,14 @@
+{
+  "name": "sign-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test.mjs geometry.test.mjs locked-artwork.test.mjs cladding-pattern.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,17 @@
+id: dxf-plate
+name: DXF Plate with Holes
+description: Rectangular plate with optional corner radius and a grid of holes, saved as DXF (R12) for the CNC.
+version: 1.0.0
+language: python
+kind: cli
+tags: [sheet-metal, dxf, example]
+run: python plate.py
+inputs:
+  - { name: width, type: number, unit: mm, required: true, default: 200 }
+  - { name: height, type: number, unit: mm, required: true, default: 100 }
+  - { name: radius, type: number, unit: mm, default: 0, help: Corner radius (0 = sharp corners) }
+  - { name: hole_d, type: number, unit: mm, default: 8.5, label: Hole diameter }
+  - { name: margin, type: number, unit: mm, default: 15, help: Hole centre distance from the edges }
+  - { name: cols, type: integer, default: 2, label: Holes per row }
+  - { name: rows, type: integer, default: 2, label: Rows of holes }
+  - { name: name, type: string, default: plate, label: File name }

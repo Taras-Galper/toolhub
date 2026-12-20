@@ -1,0 +1,12 @@
+# Rewrite engine configuration
+RewriteEngine On
+RewriteBase /
+
+# Resolve /path to /path.html if it exists
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{DOCUMENT_ROOT}/$1.html -f
+RewriteRule ^([^/]+)/?$ $1.html [L]
+
+# Fallback for client-side SPA routing (index.html) or 404 page
+ErrorDocument 404 /404.html

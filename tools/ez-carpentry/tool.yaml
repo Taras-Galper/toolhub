@@ -1,0 +1,11 @@
+id: ez-carpentry
+name: EZ Carpentry
+description: Parametric cabinet design with cut lists, nesting, CNC export and a 3D plan.
+version: 1.0.0
+language: rust
+kind: link
+url: https://taras-galper.github.io/EZ_Carpentry/
+tags:
+- cnc
+- design
+- woodwork

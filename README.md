@@ -1,0 +1,148 @@
+# ToolHub
+
+A launcher for your own tools, whatever language they're written in, reachable from any device on your
+LAN. AI assistants (Claude, ChatGPT, DeepSeek) can publish tools to it, and nothing goes live until you
+approve it.
+
+```
+toolhub/
+  hub/server.py          the hub (dashboard + API)
+  mcp/toolhub_mcp.py     MCP server so AI assistants can publish and test tools
+  tools/<id>/tool.yaml   one folder per tool  <- your tools live here
+  PUBLISHING.md          the packaging rules (give this to any AI)
+  pending/  versions/  runs/  inbox/    managed by the hub
+```
+
+## 1. Start the hub (Windows)
+
+Double-click **`start-hub.bat`**. The first time it creates a virtual environment and installs the
+requirements (Python 3.10+ needed). It prints the addresses, e.g.
+
+```
+this computer:  http://localhost:8800
+on your LAN:    http://192.168.1.20:8800
+```
+
+The first start also creates **`config.yaml`** with random tokens: one `admin_token` for you and one
+publish token per assistant. Open the dashboard, click **Token**, paste the `admin_token`. Do this once
+per device (phone, laptop). Without it, the dashboard is view-only.
+
+If other devices can't connect, allow Python through Windows Firewall for private networks.
+
+## 2. Add your existing tools
+
+Make a folder in `tools/`, add a `tool.yaml`, done - tools you add by hand are trusted and show up
+immediately. Two examples are included (`dxf-plate`, a CLI tool, and `sheet-calc`, a web tool).
+
+```yaml
+id: my-tool
+name: My Tool
+kind: cli              # cli | web | gui
+run: python main.py    # or: target/release/my_tool.exe, node index.js, dotnet run, ...
+setup: pip install -r requirements.txt   # optional; "Setup" button runs it
+inputs:
+  - { name: width, type: number, unit: mm, default: 100 }
+  - { name: sketch, type: file, accept: [.png, .jpg] }
+```
+
+- **cli**: the dashboard builds a form from `inputs`, passes them as `--name value`, streams the console
+  output live and offers files written to `%TOOLHUB_OUT%` as downloads.
+- **web**: the hub starts it with `PORT` set and links to it. The program must listen on `0.0.0.0:$PORT`.
+- **gui**: launches the program on the host computer (handy from your phone, but the window opens on the PC).
+
+Full format: `PUBLISHING.md`.
+
+## 3. Let AI assistants publish
+
+Every submission goes to the **Review** tab. You see who sent it, the note, which files were added or
+changed, and the code. **Approve** puts it live (the previous version is archived - **History** restores
+it). **Reject** discards it. Assistants can't approve, can't run setup commands and can't launch GUI tools.
+They can run approved tools to test their work (turn off with `allow_ai_run: false` in config.yaml).
+
+### Claude desktop / Claude Code (local)
+
+Claude desktop: Settings -> Developer -> Edit Config, then add (adjust the path):
+
+```json
+{
+  "mcpServers": {
+    "toolhub": {
+      "command": "C:\\toolhub\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\toolhub\\mcp\\toolhub_mcp.py", "--as", "claude"]
+    }
+  }
+}
+```
+
+Claude Code: `claude mcp add toolhub -- C:\toolhub\.venv\Scripts\python.exe C:\toolhub\mcp\toolhub_mcp.py --as claude`
+
+Restart, then say: *"Publish this script to my ToolHub."* Claude reads the spec, packages the tool,
+submits it, and after you approve can run it and fix errors.
+
+If Claude runs on a different machine than the hub, add `--hub http://<hub-ip>:8800` and
+`--token <claude token from config.yaml>`.
+
+### DeepSeek
+
+The DeepSeek website can't call outside tools. Use the DeepSeek API inside a local chat app that
+supports MCP (Open WebUI, LibreChat, Cherry Studio, ...) and add the same command with `--as deepseek`.
+
+### ChatGPT / claude.ai (cloud)
+
+These connect from the internet, so the MCP server needs a public HTTPS address:
+
+1. Run **`start-remote-mcp.bat`**. It prints a URL with a secret path, like
+   `http://localhost:8801/<secret>/mcp`. The secret is stored in config.yaml as `mcp_secret`.
+2. Expose port 8801 with a tunnel, without opening router ports, e.g.
+   `cloudflared tunnel --url http://localhost:8801` or `tailscale funnel 8801`.
+3. Add `https://<tunnel-host>/<secret>/mcp` as a custom connector / MCP server in ChatGPT or claude.ai.
+
+Only the MCP endpoint is exposed; the dashboard stays on your LAN. The secret path is the key - treat
+the URL like a password. To rotate it, delete `mcp_secret` from config.yaml and restart.
+
+### Any other AI (no tools at all)
+
+Paste `PUBLISHING.md` into the chat and ask for a zip of the tool folder. Drop the zip into `inbox/` -
+it shows up in Review within seconds. Failed zips go to `inbox/failed/` with an error note.
+
+## Public dashboard (your website)
+
+`export-site.bat` builds `site_build/` from the same `tool.yaml` files: a dashboard page plus
+`registry.json`. Settings are in `site.yaml`.
+
+- **static** tools are copied into the site and run from it.
+- **link** tools open their `url`.
+- **cli / web / gui** tools open ToolHub at `hub_url` (`#tool=<id>` scrolls to the card). Put ToolHub
+  behind Cloudflare Tunnel + Access before setting this - with `require_token: false` anyone who reaches
+  the hub can run tools.
+
+Web tools also get their own address, `https://<tool-id>.<web_domain>/` (`web_domain` in config.yaml),
+through the same tunnel; the hub starts the tool on the first visit. Cloudflare needs a `*` tunnel route and
+the `*` hostname on the Access application.
+
+`autostart-on.bat` makes the hub start hidden when you sign in to Windows (log in `hub.log`);
+`autostart-off.bat` undoes it.
+
+`export-site.bat --upload` also uploads to the FTP account in `site.yaml` (password asked each time).
+Only public fields are exported, never `run`, `setup`, `env` or `inputs`.
+
+## API (for scripts)
+
+Interactive docs at `http://<hub>:8800/api/docs`. Send a token as `X-Toolhub-Token` or `Authorization: Bearer`.
+
+| Endpoint | Who |
+|---|---|
+| `POST /api/publish` (JSON) / `POST /api/publish/zip` | admin, AI |
+| `POST /api/pending/{id}/approve` / `reject` | admin |
+| `POST /api/tools/{id}/run` | admin, AI (approved tools) |
+| `GET /api/runs/{id}` / `GET /api/runs/{id}/out/{file}` | anyone on LAN |
+| `POST /api/tools/{id}/restore`, `DELETE /api/tools/{id}` | admin |
+
+## Notes and limits
+
+- Reading the dashboard needs no token on the LAN; anything that changes or runs things does.
+- Removing a tool archives it to `versions/` first.
+- `node_modules`, `.venv`, `target` are not copied into submissions or archives; on an update they are
+  carried over from the old version, so you don't reinstall dependencies every time.
+- If the hub restarts while a tool is running, that run shows as "lost".
+- Ideas for later: start tools in Docker, a reverse proxy for `name.tools.lan` URLs, chaining tools.

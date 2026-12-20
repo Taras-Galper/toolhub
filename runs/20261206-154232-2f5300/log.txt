@@ -1,0 +1,3 @@
+$ C:\Users\grafica\Desktop\walkabout\ProfileCNC\dist\ezcam.exe
+
+[toolhub] exited with code 0

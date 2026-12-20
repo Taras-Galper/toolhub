@@ -1,0 +1,5 @@
+out/
+.sign-studio-test-*/
+node_modules/
+.env
+*.log

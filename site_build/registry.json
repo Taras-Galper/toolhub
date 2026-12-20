@@ -1,0 +1,68 @@
+{
+  "title": "Tools",
+  "generated": "2026-12-06T08:08:00+00:00",
+  "tools": [
+    {
+      "id": "dxf-plate",
+      "name": "DXF Plate with Holes",
+      "description": "Rectangular plate with optional corner radius and a grid of holes, saved as DXF (R12) for the CNC.",
+      "kind": "cli",
+      "tags": [
+        "sheet-metal",
+        "dxf",
+        "example"
+      ],
+      "language": "python",
+      "version": "1.0.0",
+      "href": "https://hub.example.com/#tool=dxf-plate",
+      "hub": true
+    },
+    {
+      "id": "glb-slimmer",
+      "name": "GLB Slimmer",
+      "description": "Makes 3D models (.glb / .gltf) light for the web - fewer triangles, WebP textures, meshopt compression - with a before/after 3D preview.",
+      "kind": "web",
+      "tags": [
+        "3d",
+        "glb",
+        "three.js",
+        "optimize",
+        "comfyui"
+      ],
+      "language": "python",
+      "version": "1.0.0",
+      "href": "https://hub.example.com/#tool=glb-slimmer",
+      "hub": true
+    },
+    {
+      "id": "sheet-calc",
+      "name": "Sheet Weight Calculator",
+      "description": "Small web page that works out sheet and part weights for steel, aluminium and stainless.",
+      "kind": "web",
+      "tags": [
+        "sheet-metal",
+        "calculator",
+        "example"
+      ],
+      "language": "python",
+      "version": "1.0.0",
+      "href": "https://hub.example.com/#tool=sheet-calc",
+      "hub": true
+    },
+    {
+      "id": "sign-studio",
+      "name": "Sign Studio",
+      "description": "Plan signage and facade cladding on location photos, draw panel joints, and prepare day or night visualizations for ChatGPT.",
+      "kind": "web",
+      "tags": [
+        "signage",
+        "cladding",
+        "visualization"
+      ],
+      "language": "node",
+      "version": "1.0.0",
+      "href": "https://hub.example.com/#tool=sign-studio",
+      "hub": true
+    }
+  ]
+}

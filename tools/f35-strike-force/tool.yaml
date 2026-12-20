@@ -1,0 +1,9 @@
+id: f35-strike-force
+name: F-35 Strike Force
+description: Arcade flight shooter in a single web page.
+version: 1.0.0
+language: javascript
+kind: static
+tags:
+- game
+dist: dist

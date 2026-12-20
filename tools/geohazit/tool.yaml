@@ -1,0 +1,10 @@
+id: geohazit
+name: GEOHazit
+description: 3D map viewer built with MapLibre and three.js.
+version: 1.0.0
+language: typescript
+kind: static
+tags:
+- map
+- 3d
+dist: dist

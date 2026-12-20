@@ -1,0 +1,10 @@
+id: bender-fender
+name: Bender Fender
+description: 'Sheet metal bending tool: load a DXF or SVG outline and plan the bends.'
+version: 1.0.0
+language: typescript
+kind: static
+tags:
+- sheet-metal
+- dxf
+dist: dist

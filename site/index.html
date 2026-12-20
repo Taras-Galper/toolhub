@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0A0A0B">
+<title>Tools · taftaras.com</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230A0A0B'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23E9B96E' stroke-width='4'/%3E%3Ctext x='32' y='41' font-family='sans-serif' font-size='24' fill='%23EFE6D2' text-anchor='middle'%3ET%3C/text%3E%3C/svg%3E">
+<style>
+/* same palette and fonts as taftaras.com */
+@font-face{font-family:"Josefin Sans";font-weight:100 700;font-display:swap;src:url(/fonts/josefin.woff2) format("woff2")}
+@font-face{font-family:"Tenor Sans";font-weight:400;font-display:swap;src:url(/fonts/tenor.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(/fonts/inter.woff2) format("woff2")}
+:root{--ink:#0A0A0B;--ink-2:#111312;--ink-3:#181a19;--cream:#EFE6D2;--gold:#E9B96E;--crimson:#7A0B10;--green:#3E6B48;--muted:#8D8778;--gutter:clamp(16px,4vw,64px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--cream);font:15px/1.5 Inter,system-ui,sans-serif;min-height:100vh}
+a{color:inherit;text-decoration:none}
+.small{font-family:"Tenor Sans",sans-serif;text-transform:uppercase;letter-spacing:.38em;font-size:11px}
+.grain{position:fixed;inset:-50%;z-index:90;pointer-events:none;opacity:.09;mix-blend-mode:overlay;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='220' height='220' filter='url(%23n)'/></svg>");animation:grain 1s steps(6) infinite}
+@keyframes grain{0%,to{transform:translate(0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-3%)}60%{transform:translate(-2%,-2%)}80%{transform:translate(3%,3%)}}
+@media (prefers-reduced-motion:reduce){.grain{animation:none}}
+.hud{display:flex;align-items:center;justify-content:space-between;gap:16px;height:56px;padding:0 var(--gutter)}
+.hud a{opacity:.7;transition:opacity .2s}.hud a:hover{opacity:1}
+main{max-width:1240px;margin:0 auto;padding:4vh var(--gutter) 10vh}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:28px}
+h1{margin:0;font:100 clamp(56px,9vw,120px)/.9 "Josefin Sans",sans-serif;text-transform:uppercase;letter-spacing:.14em}
+#q{width:min(300px,100%);padding:10px 0;border:0;border-bottom:1px solid #EFE6D255;background:none;color:var(--cream);font:inherit;outline:none}
+#q::placeholder{color:var(--muted)}#q:focus{border-color:var(--gold)}
+#tags{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:34px}
+.tag{border:0;background:none;color:var(--muted);padding:4px 0;cursor:pointer;border-bottom:1px solid transparent}
+@media (max-width:640px){#tags{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:calc(-1*var(--gutter))}.tag{flex:none}}
+.tag:hover{color:var(--cream)}.tag.on{color:var(--gold);border-color:var(--gold)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:1px;background:#EFE6D214;border:1px solid #EFE6D214}
+.card{display:flex;gap:16px;align-items:flex-start;padding:22px;background:var(--ink);transition:background .25s}
+.card:hover,.card:focus-visible{background:var(--ink-3);outline:none}
+.card:hover .name{color:var(--gold)}
+.tile{width:44px;height:44px;flex:none;display:grid;place-items:center;font:300 20px "Josefin Sans",sans-serif;color:var(--cream);border:1px solid #EFE6D233;overflow:hidden}
+.tile img{width:100%;height:100%;object-fit:cover}
+.k-static{background:var(--green)}.k-hub{background:var(--crimson)}.k-link{background:var(--ink-3)}
+.body{min-width:0;flex:1}
+.name{font:400 19px/1.25 "Josefin Sans",sans-serif;letter-spacing:.04em;transition:color .2s}
+.name svg{color:var(--muted);vertical-align:-1px;margin-left:6px}
+.desc{color:var(--muted);font-size:13.5px;margin-top:4px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.empty{grid-column:1/-1;background:var(--ink);color:var(--muted);text-align:center;padding:56px}
+</style>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<nav class="hud small"><a href="/">taftaras.com</a></nav>
+<main>
+  <header><h1 id="title">Tools</h1><input id="q" type="search" placeholder="Search" aria-label="Search tools"></header>
+  <div id="tags" class="small"></div>
+  <div id="grid"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="sign-in needed"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+let tools = [], tag = null;
+
+function render() {
+  const q = $("#q").value.trim().toLowerCase();
+  const count = {};
+  tools.forEach(t => (t.tags || []).forEach(g => count[g] = (count[g] || 0) + 1));
+  const all = Object.keys(count).filter(g => count[g] > 1 || g === tag).sort();  // tags shared by 2+ tools
+  $("#tags").innerHTML = all.map(g => `<button class="tag small${g === tag ? " on" : ""}" data-tag="${esc(g)}">${esc(g)}</button>`).join("");
+  const list = tools.filter(t => (!tag || (t.tags || []).includes(tag)) &&
+    (!q || [t.name, t.description, ...(t.tags || [])].join(" ").toLowerCase().includes(q)));
+  $("#grid").innerHTML = list.length ? list.map(t => {
+    const k = t.hub ? "hub" : t.kind;
+    const tile = t.icon ? `<img src="${esc(t.icon)}" alt="">` : esc((t.name || "?").trim()[0].toUpperCase());
+    return `<a class="card" href="${esc(t.href)}" target="_blank" rel="noopener">
+      <div class="tile k-${esc(k)}">${tile}</div>
+      <div class="body"><div class="name">${esc(t.name)}${t.hub ? LOCK : ""}</div>
+      ${t.description ? `<div class="desc">${esc(t.description)}</div>` : ""}</div></a>`;
+  }).join("") : `<div class="empty small">No tools found</div>`;
+}
+
+$("#tags").onclick = e => { const b = e.target.closest(".tag"); if (b) { tag = tag === b.dataset.tag ? null : b.dataset.tag; render(); } };
+$("#q").oninput = render;
+document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement !== $("#q")) { e.preventDefault(); $("#q").focus(); } });
+
+fetch("registry.json", {cache: "no-store"}).then(r => r.json()).then(reg => {
+  tools = (reg.tools || []).sort((a, b) => a.name.localeCompare(b.name));
+  $("#title").textContent = reg.title || "Tools";
+  render();
+}).catch(() => { $("#grid").innerHTML = '<div class="empty small">registry.json could not be loaded</div>'; });
+</script>
+</body>
+</html>

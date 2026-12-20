@@ -1,0 +1,16 @@
+# Public tools dashboard. Run export-site.bat: it builds site_build/ from tools/*/tool.yaml
+# and, when ftp.host is filled in, uploads it to your Hostinger site.
+title: Tools
+# ToolHub behind Cloudflare Tunnel + Access. cli, web and gui cards open here.
+hub_url: https://hub.taftaras.com
+# Web tools open directly at https://<tool-id>.<web_domain>/ (started on demand by ToolHub).
+web_domain: taftaras.com
+# Where the dashboard lives on the site (matches ftp.remote_dir).
+base_path: /tools/
+# Tool ids to leave off the public dashboard.
+hide: [gali-snake, dreamcatcher, dxf-plate, hanamal24, sheet-calc]
+ftp:
+  host: ""                    # Hostinger hPanel > Files > FTP Accounts
+  user: ""
+  remote_dir: public_html/tools
+  # The password is asked for when you upload (or set TOOLHUB_FTP_PASSWORD). It is never stored here.

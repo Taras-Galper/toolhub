@@ -1,0 +1,18 @@
+{
+  "id": "20261206-143426-17a243",
+  "tool_id": "dxf-layer-merger",
+  "tool_name": "DXF Layer Merger",
+  "kind": "gui",
+  "setup": false,
+  "by": "you",
+  "argv": [
+    "C:\\Users\\grafica\\Desktop\\walkabout\\CURSOR\\DxfLayerMerger\\dist\\DxfLayerMerger.exe"
+  ],
+  "inputs": {},
+  "status": "running",
+  "started_at": "2026-12-06T14:34:26",
+  "ended_at": null,
+  "exit_code": null,
+  "port": null,
+  "outputs": []
+}

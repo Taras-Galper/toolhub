@@ -1,0 +1,9 @@
+id: gali-snake
+name: Gali Snake
+description: Snake game in the browser.
+version: 1.0.0
+language: javascript
+kind: static
+tags:
+- game
+dist: dist

@@ -1,0 +1,6 @@
+$ C:\Python314\python.EXE app.py
+Sheet calculator on port 63607
+"GET / HTTP/1.1" 200 -
+"GET /favicon.ico HTTP/1.1" 200 -
+
+[toolhub] exited with code 3221225786

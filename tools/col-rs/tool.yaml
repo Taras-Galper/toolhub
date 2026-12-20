@@ -1,0 +1,12 @@
+id: col-rs
+name: Colonization (desktop)
+description: Desktop build of the Colonization rewrite in Rust.
+version: 1.0.0
+language: rust
+kind: gui
+tags:
+- game
+- strategy
+- rust
+run: target/release/col_rs.exe
+cwd: C:/Users/grafica/Desktop/walkabout/col_rs

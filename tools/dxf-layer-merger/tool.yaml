@@ -1,0 +1,10 @@
+id: dxf-layer-merger
+name: DXF Layer Merger
+description: Merges CUT, GROOVE and GRAVE layers of DXF files, with part labels placed clear of the lines.
+version: 2.0.0
+language: javascript
+kind: static
+dist: dist
+tags:
+- dxf
+- sheet-metal

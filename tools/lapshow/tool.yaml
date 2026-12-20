@@ -1,0 +1,10 @@
+id: lapshow
+name: LapShow
+description: LapShow site (Next.js static export).
+version: 1.0.0
+language: typescript
+kind: static
+tags:
+- web
+- showcase
+dist: dist

@@ -1,0 +1,5 @@
+$ C:\Program Files\nodejs\node.EXE server.mjs
+Sign Studio ready: http://0.0.0.0:55301
+Open http://127.0.0.1:55301/ or use ToolHub.
+Generate in ChatGPT using your own account; no API key needed.
+ToolHub output: C:\Users\grafica\Desktop\walkabout\toolhub\toolhub\toolhub\runs\20261025-120331-9f450c\out

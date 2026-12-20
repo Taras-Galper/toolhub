@@ -1,0 +1,10 @@
+id: blame-game
+name: Who Is to Blame
+description: Who Is to Blame web app (Next.js static export).
+version: 1.0.0
+language: typescript
+kind: static
+tags:
+- game
+- web
+dist: dist

@@ -1,0 +1,11 @@
+id: mymashrabiya
+name: MyMashrabiya
+description: Design mashrabiya panels, see them in your home and export DXF.
+version: 1.0.0
+language: typescript
+kind: link
+tags:
+- dxf
+- design
+- sheet-metal
+url: https://mashrabiya-designer.mashrabiya.workers.dev/

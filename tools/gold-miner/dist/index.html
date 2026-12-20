@@ -1,0 +1,2667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Gold Miner — Classic Arcade</title>
+<style>
+  :root {
+    --wood-dark: #3b2110;
+    --wood-mid: #63381c;
+    --wood-light: #8c5328;
+    --gold: #ffd24c;
+    --gold-deep: #d98a00;
+    --cream: #fff4d6;
+    --green: #3cd070;
+    --red: #ff5544;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 30%, #2b1a10 0%, #140b06 100%);
+    font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+    color: var(--cream);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #game-shell {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 10));
+    height: min(100vh, calc(100vw * 10 / 16));
+    max-width: 1200px;
+    max-height: 750px;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow:
+      0 24px 60px rgba(0, 0, 0, 0.75),
+      0 0 0 4px #4d2c15,
+      0 0 0 7px #261308;
+    background: #1c1109;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  /* Top HUD */
+  #hud {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 10px 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 10;
+    gap: 10px;
+  }
+
+  .hud-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .hud-card {
+    background: linear-gradient(180deg, rgba(58, 32, 16, 0.92), rgba(35, 19, 9, 0.95));
+    border: 2px solid #9e6535;
+    border-radius: 10px;
+    padding: 5px 12px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 226, 168, 0.25);
+    min-width: 96px;
+  }
+
+  .hud-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #d9b082;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  .hud-value {
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--gold);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+    line-height: 1.15;
+  }
+
+  .hud-value.goal-met {
+    color: var(--green);
+  }
+
+  .hud-value.danger {
+    color: var(--red);
+    animation: pulseDanger 0.55s ease-in-out infinite alternate;
+  }
+
+  @keyframes pulseDanger {
+    from { transform: scale(1); }
+    to { transform: scale(1.1); }
+  }
+
+  .goal-bar-wrap {
+    margin-top: 3px;
+    width: 100%;
+    height: 5px;
+    background: rgba(0, 0, 0, 0.5);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .goal-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #f39c12, #ffd24c);
+    border-radius: 99px;
+    transition: width 0.3s ease, background 0.3s ease;
+  }
+
+  .goal-bar-fill.met {
+    background: linear-gradient(90deg, #2ecc71, #7bed9f);
+  }
+
+  /* Interactive HUD buttons */
+  .hud-btn {
+    pointer-events: auto;
+    background: linear-gradient(180deg, #7c4823, #4c2811);
+    border: 2px solid #c68642;
+    color: var(--cream);
+    border-radius: 10px;
+    padding: 7px 11px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.1s ease, filter 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .hud-btn:hover {
+    filter: brightness(1.12);
+    transform: translateY(-1px);
+  }
+
+  .hud-btn:active {
+    transform: translateY(1px);
+  }
+
+  .hud-btn.dynamite-btn {
+    background: linear-gradient(180deg, #c0392b, #7f1d14);
+    border-color: #ff8c66;
+  }
+
+  .hud-btn.dynamite-btn.ready {
+    animation: dynGlow 0.9s ease-in-out infinite alternate;
+  }
+
+  .hud-btn.dynamite-btn:disabled {
+    opacity: 0.45;
+    filter: grayscale(0.5);
+    cursor: default;
+    animation: none;
+  }
+
+  @keyframes dynGlow {
+    from { box-shadow: 0 0 6px rgba(255, 90, 50, 0.4); }
+    to { box-shadow: 0 0 18px rgba(255, 160, 60, 0.95); }
+  }
+
+  #buff-strip {
+    position: absolute;
+    top: 66px;
+    left: 14px;
+    display: flex;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .buff-pill {
+    background: rgba(25, 14, 7, 0.82);
+    border: 1px solid #c68642;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ffe39b;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  }
+
+  /* Overlays */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 45%, rgba(30, 16, 8, 0.62), rgba(12, 6, 3, 0.86));
+    backdrop-filter: blur(3px);
+    z-index: 20;
+    padding: 18px;
+    opacity: 1;
+    transition: opacity 0.22s ease;
+  }
+
+  .overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .panel {
+    background: linear-gradient(180deg, #5e3419 0%, #3a1e0d 100%);
+    border: 3px solid #d49449;
+    border-radius: 18px;
+    padding: 26px 30px;
+    max-width: 680px;
+    width: 100%;
+    text-align: center;
+    box-shadow:
+      0 22px 50px rgba(0, 0, 0, 0.7),
+      inset 0 2px 0 rgba(255, 229, 175, 0.35),
+      inset 0 -4px 12px rgba(0, 0, 0, 0.45);
+    position: relative;
+  }
+
+  .panel h1 {
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 900;
+    letter-spacing: 1px;
+    background: linear-gradient(180deg, #fff6b8 0%, #ffd24c 48%, #d47a00 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 4px 0 rgba(35, 16, 5, 0.95));
+    margin-bottom: 6px;
+  }
+
+  .panel h2 {
+    font-size: clamp(22px, 3.2vw, 32px);
+    font-weight: 900;
+    color: var(--gold);
+    text-shadow: 0 3px 0 rgba(0, 0, 0, 0.65);
+    margin-bottom: 8px;
+  }
+
+  .subtitle {
+    color: #f3d5a8;
+    font-size: 14px;
+    margin-bottom: 18px;
+    line-height: 1.45;
+  }
+
+  .cta-btn {
+    background: linear-gradient(180deg, #ffe066 0%, #f0a500 58%, #c96f00 100%);
+    border: 3px solid #fff3c4;
+    color: #361904;
+    font-size: 19px;
+    font-weight: 900;
+    padding: 12px 34px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 6px 0 #7a3e00, 0 12px 24px rgba(0, 0, 0, 0.5);
+    transition: transform 0.1s ease, filter 0.15s ease;
+    letter-spacing: 0.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cta-btn:hover {
+    filter: brightness(1.08);
+    transform: translateY(-2px);
+  }
+
+  .cta-btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 3px 0 #7a3e00, 0 6px 12px rgba(0, 0, 0, 0.5);
+  }
+
+  .cta-btn.secondary {
+    background: linear-gradient(180deg, #7c4823, #4a2610);
+    border-color: #c68642;
+    color: var(--cream);
+    font-size: 15px;
+    padding: 10px 22px;
+    box-shadow: 0 4px 0 #261206, 0 8px 16px rgba(0, 0, 0, 0.4);
+  }
+
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 16px 0 22px;
+  }
+
+  .control-tip {
+    background: rgba(24, 12, 5, 0.55);
+    border: 1px solid rgba(212, 148, 73, 0.45);
+    border-radius: 10px;
+    padding: 10px 8px;
+    font-size: 12px;
+    color: #f3d5a8;
+  }
+
+  .control-tip strong {
+    display: block;
+    color: var(--gold);
+    font-size: 13px;
+    margin-bottom: 3px;
+  }
+
+  .high-score-badge {
+    display: inline-block;
+    background: rgba(24, 12, 5, 0.65);
+    border: 1px solid #d49449;
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffe39b;
+    margin-bottom: 14px;
+  }
+
+  /* Shop UI */
+  .shop-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid rgba(212, 148, 73, 0.35);
+    gap: 12px;
+    text-align: left;
+  }
+
+  .shop-cash {
+    background: rgba(20, 11, 5, 0.72);
+    border: 2px solid #d49449;
+    border-radius: 12px;
+    padding: 7px 14px;
+    text-align: right;
+  }
+
+  .shop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .shop-item {
+    background: linear-gradient(180deg, rgba(42, 22, 10, 0.88), rgba(26, 13, 6, 0.95));
+    border: 2px solid #965e30;
+    border-radius: 12px;
+    padding: 12px 9px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    position: relative;
+  }
+
+  .shop-item:hover:not(.sold):not(.cant-afford) {
+    transform: translateY(-3px);
+    border-color: var(--gold);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  .shop-item.sold {
+    opacity: 0.55;
+    cursor: default;
+    border-color: #3cd070;
+  }
+
+  .shop-item.cant-afford {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .shop-icon {
+    font-size: 32px;
+    line-height: 1;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  }
+
+  .shop-name {
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff3d2;
+    line-height: 1.2;
+  }
+
+  .shop-desc {
+    font-size: 11px;
+    color: #cfb08a;
+    line-height: 1.25;
+  }
+
+  .shop-price {
+    margin-top: 4px;
+    background: linear-gradient(180deg, #ffe066, #d98a00);
+    color: #331704;
+    font-weight: 900;
+    font-size: 13px;
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+
+  .shop-item.sold .shop-price {
+    background: #2ecc71;
+    color: #082914;
+  }
+
+  .shop-quote {
+    font-size: 13px;
+    color: #f3d5a8;
+    font-style: italic;
+    margin-bottom: 14px;
+    min-height: 18px;
+  }
+
+  .stats-row {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin: 16px 0 22px;
+    flex-wrap: wrap;
+  }
+
+  .stat-box {
+    background: rgba(20, 10, 4, 0.6);
+    border: 1px solid rgba(212, 148, 73, 0.45);
+    border-radius: 12px;
+    padding: 10px 18px;
+    min-width: 125px;
+  }
+
+  .stat-box .hud-value {
+    font-size: 24px;
+  }
+
+  @media (max-width: 680px) {
+    .hud-card { padding: 4px 8px; min-width: 72px; }
+    .hud-value { font-size: 16px; }
+    .hud-label { font-size: 9px; }
+    .panel { padding: 18px 16px; }
+    .controls-grid { grid-template-columns: 1fr; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" style="display:none;">
+      <div class="hud-group">
+        <div class="hud-card">
+          <div class="hud-label">Money</div>
+          <div class="hud-value" id="hud-money">$0</div>
+        </div>
+        <div class="hud-card" style="min-width: 124px;">
+          <div class="hud-label">Goal</div>
+          <div class="hud-value" id="hud-goal">$650</div>
+          <div class="goal-bar-wrap">
+            <div class="goal-bar-fill" id="goal-bar"></div>
+          </div>
+        </div>
+        <div class="hud-card" style="min-width: 74px;">
+          <div class="hud-label">Level</div>
+          <div class="hud-value" id="hud-level">1</div>
+        </div>
+      </div>
+
+      <div class="hud-group">
+        <button class="hud-btn dynamite-btn" id="btn-dynamite" title="Throw Dynamite (Up / W / Right-Click)" disabled>
+          🧨 <span id="hud-dynamite">0</span>
+        </button>
+        <div class="hud-card" style="min-width: 76px; text-align:center;">
+          <div class="hud-label">Time</div>
+          <div class="hud-value" id="hud-time">60</div>
+        </div>
+        <button class="hud-btn" id="btn-mute" title="Toggle Sound (M)">🔊</button>
+        <button class="hud-btn" id="btn-pause" title="Pause (P)">⏸</button>
+      </div>
+    </div>
+
+    <div id="buff-strip"></div>
+
+    <!-- Title Overlay -->
+    <div class="overlay" id="overlay-title">
+      <div class="panel">
+        <div class="high-score-badge" id="title-highscore">🏆 High Score: $0</div>
+        <h1>GOLD MINER</h1>
+        <p class="subtitle">
+          Swing your claw, snag gleaming gold &amp; rare diamonds, watch out for TNT barrels, and hit your quota before the clock runs out!
+        </p>
+        <div class="controls-grid">
+          <div class="control-tip">
+            <strong>Drop Claw</strong>
+            Click / Tap / Space / ↓
+          </div>
+          <div class="control-tip">
+            <strong>Throw Dynamite</strong>
+            Right-Click / ↑ / W (while reeling)
+          </div>
+          <div class="control-tip">
+            <strong>Shop Upgrades</strong>
+            Buy power-ups between levels
+          </div>
+        </div>
+        <button class="cta-btn" id="btn-start">⛏️ START MINING</button>
+      </div>
+    </div>
+
+    <!-- Level Banner Overlay -->
+    <div class="overlay hidden" id="overlay-banner">
+      <div class="panel" style="max-width: 460px;">
+        <h2 id="banner-title">LEVEL 1</h2>
+        <p class="subtitle" id="banner-sub" style="font-size:17px; margin-bottom:10px;">Target Goal: $650</p>
+        <div id="banner-zone" style="color:#ffd24c; font-weight:800; font-size:13px; letter-spacing:1px; text-transform:uppercase;"></div>
+      </div>
+    </div>
+
+    <!-- Shop Overlay -->
+    <div class="overlay hidden" id="overlay-shop">
+      <div class="panel">
+        <div class="shop-header">
+          <div>
+            <h2 style="margin-bottom:2px;">🏪 MINER'S GENERAL STORE</h2>
+            <div style="font-size:12px; color:#d9b082;" id="shop-next-goal">Next Level Goal: $1,200</div>
+          </div>
+          <div class="shop-cash">
+            <div class="hud-label">Your Cash</div>
+            <div class="hud-value" id="shop-money">$0</div>
+          </div>
+        </div>
+        <div class="shop-quote" id="shop-quote">"Click an item to buy it for the next level!"</div>
+        <div class="shop-grid" id="shop-grid"></div>
+        <button class="cta-btn" id="btn-next-level">NEXT LEVEL ➜</button>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div class="overlay hidden" id="overlay-pause">
+      <div class="panel" style="max-width: 390px;">
+        <h2>PAUSED</h2>
+        <p class="subtitle">Take a breather, miner. Your gold isn't going anywhere.</p>
+        <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+          <button class="cta-btn" id="btn-resume">▶ RESUME</button>
+          <button class="cta-btn secondary" id="btn-restart-pause">↻ RESTART</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div class="overlay hidden" id="overlay-gameover">
+      <div class="panel" style="max-width: 480px;">
+        <h2 style="color:#ff7666;">TIME'S UP!</h2>
+        <p class="subtitle" id="gameover-reason">You didn't reach the quota in time.</p>
+        <div class="stats-row">
+          <div class="stat-box">
+            <div class="hud-label">Final Cash</div>
+            <div class="hud-value" id="go-money">$0</div>
+          </div>
+          <div class="stat-box">
+            <div class="hud-label">Level Reached</div>
+            <div class="hud-value" id="go-level">1</div>
+          </div>
+          <div class="stat-box">
+            <div class="hud-label">Best Cash</div>
+            <div class="hud-value" id="go-best">$0</div>
+          </div>
+        </div>
+        <button class="cta-btn" id="btn-play-again">⛏️ PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Logical coordinate space (16:10)
+  const W = 960;
+  const H = 600;
+  const GROUND_Y = 128;
+  const WINCH_X = W / 2;
+  const WINCH_Y = 104;
+
+  // Canvas setup
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // DOM Elements
+  const hudEl = document.getElementById('hud');
+  const hudMoney = document.getElementById('hud-money');
+  const hudGoal = document.getElementById('hud-goal');
+  const goalBar = document.getElementById('goal-bar');
+  const hudLevel = document.getElementById('hud-level');
+  const hudTime = document.getElementById('hud-time');
+  const hudDynamite = document.getElementById('hud-dynamite');
+  const btnDynamite = document.getElementById('btn-dynamite');
+  const btnMute = document.getElementById('btn-mute');
+  const btnPause = document.getElementById('btn-pause');
+  const buffStrip = document.getElementById('buff-strip');
+
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayBanner = document.getElementById('overlay-banner');
+  const overlayShop = document.getElementById('overlay-shop');
+  const overlayPause = document.getElementById('overlay-pause');
+  const overlayGameover = document.getElementById('overlay-gameover');
+
+  const titleHighscore = document.getElementById('title-highscore');
+  const bannerTitle = document.getElementById('banner-title');
+  const bannerSub = document.getElementById('banner-sub');
+  const bannerZone = document.getElementById('banner-zone');
+
+  const shopMoney = document.getElementById('shop-money');
+  const shopNextGoal = document.getElementById('shop-next-goal');
+  const shopQuote = document.getElementById('shop-quote');
+  const shopGrid = document.getElementById('shop-grid');
+
+  const goMoney = document.getElementById('go-money');
+  const goLevel = document.getElementById('go-level');
+  const goBest = document.getElementById('go-best');
+  const goReason = document.getElementById('gameover-reason');
+
+  // =========================================================================
+  // Web Audio Synthesizer (Zero external assets)
+  // =========================================================================
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.winchTickAccum = 0;
+    }
+
+    ensure() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    tone(freq, dur, type = 'sine', vol = 0.14, slideTo = null, delay = 0) {
+      const c = this.ensure();
+      if (!c) return;
+      const now = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    noise(dur, vol = 0.25, cutoff = 600) {
+      const c = this.ensure();
+      if (!c) return;
+      const bufSize = Math.floor(c.sampleRate * dur);
+      const buffer = c.createBuffer(1, bufSize, c.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.5);
+      }
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cutoff, c.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(80, c.currentTime + dur);
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(vol, c.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(c.destination);
+      src.start();
+    }
+
+    launch() {
+      this.tone(420, 0.12, 'triangle', 0.12, 220);
+      this.tone(760, 0.07, 'sine', 0.06, 520);
+    }
+
+    winchTick(heavy) {
+      const f = heavy ? 145 : 290;
+      this.tone(f, 0.035, 'square', heavy ? 0.05 : 0.035, f * 0.7);
+    }
+
+    grabGold(big) {
+      this.tone(big ? 440 : 587, 0.14, 'triangle', 0.14, big ? 554 : 784);
+      this.tone(big ? 659 : 880, 0.18, 'sine', 0.11, null, 0.06);
+    }
+
+    grabDiamond() {
+      [880, 1175, 1568, 2093].forEach((f, i) => {
+        this.tone(f, 0.16, 'sine', 0.11, null, i * 0.045);
+      });
+    }
+
+    grabRock() {
+      this.tone(110, 0.15, 'sawtooth', 0.14, 55);
+      this.noise(0.1, 0.12, 350);
+    }
+
+    grabMystery() {
+      [523, 659, 784, 659, 1047].forEach((f, i) => {
+        this.tone(f, 0.1, 'triangle', 0.1, null, i * 0.045);
+      });
+    }
+
+    cash(big) {
+      this.tone(988, 0.1, 'sine', 0.13);
+      this.tone(1319, 0.22, 'sine', 0.14, null, 0.07);
+      if (big) this.tone(1976, 0.26, 'triangle', 0.1, null, 0.13);
+    }
+
+    explode() {
+      this.noise(0.55, 0.35, 950);
+      this.tone(110, 0.42, 'sawtooth', 0.2, 28);
+    }
+
+    tick() {
+      this.tone(880, 0.05, 'square', 0.06);
+    }
+
+    buy() {
+      this.tone(660, 0.09, 'triangle', 0.12);
+      this.tone(990, 0.15, 'triangle', 0.12, null, 0.07);
+    }
+
+    levelClear() {
+      [523, 659, 784, 1047].forEach((f, i) => {
+        this.tone(f, 0.22, 'triangle', 0.14, null, i * 0.09);
+      });
+    }
+
+    gameOver() {
+      [392, 349, 311, 261].forEach((f, i) => {
+        this.tone(f, 0.28, 'sawtooth', 0.1, f * 0.92, i * 0.16);
+      });
+    }
+  }
+
+  const sfx = new SoundEngine();
+
+  // =========================================================================
+  // Zones / Visual Themes by Level
+  // =========================================================================
+  const ZONES = [
+    {
+      name: 'SUNLIT CANYON',
+      skyTop: '#3e84b8',
+      skyBot: '#f5be72',
+      hillBack: '#9e5d34',
+      hillFront: '#754120',
+      soilTop: '#6b3e1f',
+      soilMid: '#4c2a14',
+      soilBot: '#29150a',
+      strata: 'rgba(130, 82, 42, 0.18)',
+    },
+    {
+      name: 'COPPER CAVERN',
+      skyTop: '#5e4473',
+      skyBot: '#eb8f5b',
+      hillBack: '#6e3d32',
+      hillFront: '#4d271f',
+      soilTop: '#613422',
+      soilMid: '#3f1e15',
+      soilBot: '#210e0a',
+      strata: 'rgba(180, 96, 54, 0.16)',
+    },
+    {
+      name: 'CRYSTAL GROTTO',
+      skyTop: '#1d2d57',
+      skyBot: '#5b7eb5',
+      hillBack: '#323f66',
+      hillFront: '#202845',
+      soilTop: '#38344f',
+      soilMid: '#242138',
+      soilBot: '#131021',
+      strata: 'rgba(120, 170, 235, 0.12)',
+    },
+    {
+      name: 'MOLTEN BEDROCK',
+      skyTop: '#2c1218',
+      skyBot: '#9e3824',
+      hillBack: '#4a1b19',
+      hillFront: '#2e1010',
+      soilTop: '#4a241a',
+      soilMid: '#2e1310',
+      soilBot: '#180808',
+      strata: 'rgba(255, 110, 48, 0.13)',
+    },
+  ];
+
+  // =========================================================================
+  // Game State
+  // =========================================================================
+  const HIGH_SCORE_KEY = 'gold_miner_classic_highscore_v1';
+  let highScore = Number(localStorage.getItem(HIGH_SCORE_KEY) || 0);
+  titleHighscore.textContent = `🏆 High Score: $${highScore.toLocaleString()}`;
+
+  const state = {
+    mode: 'title', // title | banner | playing | paused | shop | gameover
+    level: 1,
+    money: 0,
+    goal: 650,
+    timeLeft: 60,
+    lastWholeSecond: 60,
+    dynamite: 0,
+    buffs: {
+      strength: false,
+      clover: false,
+      rockBook: false,
+      diamondPolish: false,
+    },
+    items: [],
+    particles: [],
+    popups: [],
+    scorchMarks: [],
+    pebbles: [],
+    clouds: [],
+    shakeTime: 0,
+    shakeMag: 0,
+    minerAnim: {
+      state: 'idle', // idle | launch | reel | celebrate | grimace | throw
+      timer: 0,
+      crankAngle: 0,
+      sweatTimer: 0,
+    },
+    claw: {
+      angle: 0,
+      swingTime: 0,
+      swingSpeed: 1.55,
+      maxAngle: 1.28, // ~73 deg
+      length: 34,
+      minLength: 34,
+      state: 'swinging', // swinging | extending | retracting
+      extendSpeed: 490,
+      retractBaseSpeed: 430,
+      caught: null,
+      openAmount: 0.35,
+    },
+    thrownDyn: null, // { x, y, tx, ty, t }
+    shopStock: [],
+    bannerTimer: 0,
+    bannerNextAction: null,
+    goalReachedThisLevel: false,
+  };
+
+  // Init clouds
+  for (let i = 0; i < 6; i++) {
+    state.clouds.push({
+      x: Math.random() * W,
+      y: 18 + Math.random() * 44,
+      s: 0.65 + Math.random() * 0.75,
+      v: 8 + Math.random() * 12,
+    });
+  }
+
+  function generatePebbles() {
+    state.pebbles = [];
+    for (let i = 0; i < 55; i++) {
+      state.pebbles.push({
+        x: 20 + Math.random() * (W - 40),
+        y: GROUND_Y + 20 + Math.random() * (H - GROUND_Y - 30),
+        r: 2 + Math.random() * 4.5,
+        rot: Math.random() * Math.PI,
+        alpha: 0.08 + Math.random() * 0.14,
+      });
+    }
+  }
+
+  // =========================================================================
+  // Level & Item Generation
+  // =========================================================================
+  function getGoalForLevel(lv) {
+    // Classic escalating curve: 650, 1200, 2000, 2950, 4050, 5300...
+    if (lv === 1) return 650;
+    let g = 650;
+    for (let i = 2; i <= lv; i++) {
+      g += 450 + (i - 1) * 185;
+    }
+    return Math.round(g / 50) * 50;
+  }
+
+  function makePolygon(radius, sides, jitter = 0.22) {
+    const pts = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const r = radius * (1 - jitter * 0.5 + Math.random() * jitter);
+      pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    }
+    return pts;
+  }
+
+  function createItem(type, x, y, opts = {}) {
+    const base = {
+      id: Math.random().toString(36).slice(2),
+      type,
+      x,
+      y,
+      alive: true,
+      glintPhase: Math.random() * Math.PI * 2,
+      rot: (Math.random() - 0.5) * 0.6,
+    };
+
+    if (type === 'gold') {
+      const tier = opts.tier || 'medium';
+      const specs = {
+        tiny:   { r: 14, val: 50,  weight: 1.15 },
+        small:  { r: 21, val: 100, weight: 1.55 },
+        medium: { r: 30, val: 250, weight: 2.35 },
+        large:  { r: 41, val: 500, weight: 3.7 },
+        mega:   { r: 50, val: 750, weight: 4.8 },
+      }[tier];
+      return {
+        ...base,
+        tier,
+        r: specs.r,
+        value: specs.val,
+        weight: specs.weight,
+        poly: makePolygon(specs.r, 8, 0.25),
+      };
+    }
+
+    if (type === 'rock') {
+      const tier = opts.tier || 'medium';
+      const specs = {
+        small:  { r: 19, val: 11, weight: 2.4 },
+        medium: { r: 29, val: 20, weight: 3.8 },
+        large:  { r: 39, val: 35, weight: 5.2 },
+      }[tier];
+      return {
+        ...base,
+        tier,
+        r: specs.r,
+        value: specs.val,
+        weight: specs.weight,
+        poly: makePolygon(specs.r, 7, 0.3),
+      };
+    }
+
+    if (type === 'diamond') {
+      return {
+        ...base,
+        r: 13,
+        value: 600,
+        weight: 1.05,
+        rot: 0,
+      };
+    }
+
+    if (type === 'mystery') {
+      return {
+        ...base,
+        r: 22,
+        value: 0,
+        weight: 1.4 + Math.random() * 1.4,
+        rot: (Math.random() - 0.5) * 0.25,
+      };
+    }
+
+    if (type === 'tnt') {
+      return {
+        ...base,
+        r: 23,
+        value: 1,
+        weight: 1.2,
+        rot: 0,
+      };
+    }
+
+    if (type === 'mole') {
+      const hasDiamond = Boolean(opts.hasDiamond);
+      const minX = Math.max(60, x - (90 + Math.random() * 100));
+      const maxX = Math.min(W - 60, x + (90 + Math.random() * 100));
+      return {
+        ...base,
+        r: 17,
+        value: hasDiamond ? 602 : 2,
+        weight: 1.1,
+        hasDiamond,
+        minX,
+        maxX,
+        dir: Math.random() < 0.5 ? -1 : 1,
+        speed: 55 + Math.random() * 35,
+        walkPhase: Math.random() * Math.PI * 2,
+      };
+    }
+
+    return base;
+  }
+
+  function generateLevel(lv) {
+    state.items = [];
+    state.scorchMarks = [];
+    state.particles = [];
+    state.popups = [];
+    state.thrownDyn = null;
+    state.goalReachedThisLevel = false;
+    generatePebbles();
+
+    const placed = [];
+    function tryPlace(type, opts = {}, yMin = GROUND_Y + 65, yMax = H - 45) {
+      const sample = createItem(type, 0, 0, opts);
+      const pad = type === 'tnt' ? 14 : 10;
+      for (let attempt = 0; attempt < 70; attempt++) {
+        const x = 55 + Math.random() * (W - 110);
+        const y = yMin + Math.random() * Math.max(10, yMax - yMin);
+        // Keep clear right beneath the winch so claw doesn't snag immediately
+        const dxW = x - WINCH_X;
+        const dyW = y - WINCH_Y;
+        if (Math.hypot(dxW, dyW) < 115 + sample.r) continue;
+
+        let overlaps = false;
+        for (const other of placed) {
+          const minDist = sample.r + other.r + pad;
+          if (Math.hypot(x - other.x, y - other.y) < minDist) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) {
+          sample.x = x;
+          sample.y = y;
+          if (type === 'mole') {
+            sample.minX = Math.max(55, x - 110);
+            sample.maxX = Math.min(W - 55, x + 110);
+          }
+          placed.push(sample);
+          return sample;
+        }
+      }
+      return null;
+    }
+
+    // Desired value budget for this level so it's always fair & rewarding
+    const neededDelta = Math.max(650, state.goal - state.money);
+    let totalVal = 0;
+
+    // 1. Place big gold deeper down
+    const largeGoldCount = Math.min(4, 1 + Math.floor(lv * 0.65));
+    for (let i = 0; i < largeGoldCount; i++) {
+      const tier = lv >= 4 && i === 0 ? 'mega' : 'large';
+      const it = tryPlace('gold', { tier }, GROUND_Y + 210, H - 55);
+      if (it) totalVal += it.value;
+    }
+
+    // 2. Diamonds (from level 2+, or rare 1 on level 1? Classic introduces diamonds lv 2+, let's put 1 on lv 2 and more later)
+    const diamondCount = lv === 1 ? 0 : Math.min(5, Math.floor((lv + 1) / 2) + (lv >= 5 ? 1 : 0));
+    for (let i = 0; i < diamondCount; i++) {
+      const it = tryPlace('diamond', {}, GROUND_Y + 180, H - 45);
+      if (it) totalVal += it.value;
+    }
+
+    // 3. Moles (from level 3+)
+    if (lv >= 3) {
+      const moleCount = Math.min(4, lv - 1);
+      for (let i = 0; i < moleCount; i++) {
+        const hasDiamond = i % 2 === 1 || lv >= 6;
+        const yBand = GROUND_Y + 110 + i * 80;
+        const it = tryPlace('mole', { hasDiamond }, Math.min(yBand, H - 90), Math.min(yBand + 45, H - 55));
+        if (it) totalVal += it.value;
+      }
+    }
+
+    // 4. Medium & small gold until we have a generous value pool (~2.1x neededDelta)
+    const targetPool = neededDelta * 2.15;
+    let safety = 0;
+    while (totalVal < targetPool && safety < 24) {
+      safety++;
+      const roll = Math.random();
+      const tier = roll < 0.45 ? 'medium' : roll < 0.8 ? 'small' : 'tiny';
+      const yMin = tier === 'medium' ? GROUND_Y + 130 : GROUND_Y + 70;
+      const it = tryPlace('gold', { tier }, yMin, H - 45);
+      if (it) totalVal += it.value;
+    }
+
+    // 5. Mystery Bags (1 to 3)
+    const bagCount = Math.min(3, 1 + Math.floor(lv / 2));
+    for (let i = 0; i < bagCount; i++) {
+      tryPlace('mystery', {}, GROUND_Y + 95, H - 55);
+    }
+
+    // 6. Rocks (obstacles!)
+    const rockCount = Math.min(9, 4 + Math.floor(lv * 0.8));
+    for (let i = 0; i < rockCount; i++) {
+      const rRoll = Math.random();
+      const tier = rRoll < 0.35 ? 'small' : rRoll < 0.75 ? 'medium' : 'large';
+      tryPlace('rock', { tier }, GROUND_Y + 75, H - 65);
+    }
+
+    // 7. TNT Barrels (from level 2+)
+    if (lv >= 2) {
+      const tntCount = Math.min(4, Math.floor(lv / 2) + (lv >= 4 ? 1 : 0));
+      for (let i = 0; i < tntCount; i++) {
+        tryPlace('tnt', {}, GROUND_Y + 125, H - 70);
+      }
+    }
+
+    state.items = placed;
+  }
+
+  // =========================================================================
+  // Particles & Popups
+  // =========================================================================
+  function spawnParticles(x, y, color, count = 14, speed = 150, size = 4) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 45,
+        size: size * (0.6 + Math.random() * 0.8),
+        color,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        gravity: 260,
+      });
+    }
+  }
+
+  function spawnPopup(x, y, text, color = '#ffd24c', size = 24) {
+    state.popups.push({
+      x,
+      y,
+      text,
+      color,
+      size,
+      life: 1.25,
+      maxLife: 1.25,
+    });
+  }
+
+  function addShake(mag = 10, dur = 0.32) {
+    state.shakeMag = Math.max(state.shakeMag, mag);
+    state.shakeTime = Math.max(state.shakeTime, dur);
+  }
+
+  // =========================================================================
+  // TNT & Dynamite Explosions
+  // =========================================================================
+  function triggerExplosion(x, y, radius = 115, fromTNT = true) {
+    sfx.explode();
+    addShake(fromTNT ? 14 : 9, fromTNT ? 0.38 : 0.25);
+
+    if (fromTNT) {
+      state.scorchMarks.push({ x, y, r: radius * 0.65, alpha: 0.55 });
+    }
+
+    // Fire, smoke, sparks
+    spawnParticles(x, y, '#ff5522', 26, 260, 7);
+    spawnParticles(x, y, '#ffd24c', 22, 220, 5);
+    spawnParticles(x, y, '#3d332e', 18, 130, 10);
+
+    // Expanding shockwave ring
+    state.particles.push({
+      ring: true,
+      x,
+      y,
+      r: 12,
+      maxR: radius * 1.15,
+      color: '#ffae42',
+      life: 0.32,
+      maxLife: 0.32,
+    });
+
+    if (fromTNT) {
+      // Destroy nearby items & chain-detonate other TNTs
+      const chainList = [];
+      for (const item of state.items) {
+        if (!item.alive) continue;
+        if (Math.hypot(item.x - x, item.y - y) <= radius + item.r) {
+          item.alive = false;
+          if (item.type === 'tnt') {
+            chainList.push({ x: item.x, y: item.y });
+          } else {
+            spawnParticles(item.x, item.y, item.type === 'gold' ? '#ffd24c' : '#8b8378', 8, 160, 4);
+          }
+        }
+      }
+      for (const c of chainList) {
+        triggerExplosion(c.x, c.y, 115, true);
+      }
+    }
+  }
+
+  function throwDynamite() {
+    if (state.mode !== 'playing') return;
+    if (state.dynamite <= 0) return;
+    if (state.claw.state !== 'retracting' || !state.claw.caught) return;
+    if (state.thrownDyn) return;
+
+    state.dynamite--;
+    const tip = getClawTip();
+    state.thrownDyn = {
+      x: WINCH_X,
+      y: WINCH_Y,
+      tx: tip.x,
+      ty: tip.y,
+      t: 0,
+    };
+    state.minerAnim.state = 'throw';
+    state.minerAnim.timer = 0.35;
+    sfx.tone(320, 0.14, 'triangle', 0.12, 620);
+    updateHUD();
+  }
+
+  // =========================================================================
+  // Claw Physics & Item Banking
+  // =========================================================================
+  function getClawTip() {
+    const a = state.claw.angle;
+    return {
+      x: WINCH_X + Math.sin(a) * state.claw.length,
+      y: WINCH_Y + Math.cos(a) * state.claw.length,
+    };
+  }
+
+  function launchClaw() {
+    if (state.mode !== 'playing') return;
+    if (state.claw.state !== 'swinging') return;
+    state.claw.state = 'extending';
+    state.minerAnim.state = 'launch';
+    state.minerAnim.timer = 0.25;
+    sfx.launch();
+  }
+
+  function bankCaughtItem(item) {
+    if (!item) return;
+
+    let earned = item.value;
+    let label = '';
+    let color = '#ffd24c';
+    let big = false;
+
+    if (item.type === 'rock') {
+      if (state.buffs.rockBook) {
+        earned = item.value * 3;
+        label = `+$${earned} (3× Book!)`;
+        color = '#a8e6cf';
+      } else {
+        label = `+$${earned}`;
+        color = '#d5cfc7';
+      }
+      state.minerAnim.state = state.buffs.rockBook ? 'celebrate' : 'grimace';
+      state.minerAnim.timer = 0.6;
+    } else if (item.type === 'diamond' || (item.type === 'mole' && item.hasDiamond)) {
+      const baseDiamond = state.buffs.diamondPolish ? 900 : 600;
+      earned = item.type === 'mole' ? baseDiamond + 2 : baseDiamond;
+      label = `+$${earned} 💎`;
+      color = '#7ef9ff';
+      big = true;
+      state.minerAnim.state = 'celebrate';
+      state.minerAnim.timer = 0.85;
+    } else if (item.type === 'mystery') {
+      const lucky = state.buffs.clover;
+      const roll = Math.random();
+      if (roll < (lucky ? 0.22 : 0.18)) {
+        state.dynamite++;
+        earned = 0;
+        label = '+1 DYNAMITE 🧨';
+        color = '#ff8c66';
+        big = true;
+      } else if (roll < (lucky ? 0.44 : 0.34) && !state.buffs.strength) {
+        state.buffs.strength = true;
+        earned = 0;
+        label = 'STRENGTH BOOST 💪';
+        color = '#7bed9f';
+        big = true;
+        renderBuffStrip();
+      } else {
+        const minCash = lucky ? 350 : 75;
+        const maxCash = lucky ? 850 : 600;
+        earned = Math.round((minCash + Math.random() * (maxCash - minCash)) / 25) * 25;
+        label = `+$${earned} ?`;
+        color = '#ffe066';
+        big = earned >= 400;
+      }
+      state.minerAnim.state = 'celebrate';
+      state.minerAnim.timer = 0.8;
+    } else if (item.type === 'gold') {
+      label = `+$${earned}`;
+      big = earned >= 250;
+      state.minerAnim.state = big ? 'celebrate' : 'idle';
+      state.minerAnim.timer = big ? 0.75 : 0;
+    } else {
+      label = `+$${earned}`;
+      color = '#d5cfc7';
+    }
+
+    if (earned > 0) {
+      state.money += earned;
+      if (state.money > highScore) {
+        highScore = state.money;
+        localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+      }
+    }
+
+    sfx.cash(big);
+    spawnPopup(WINCH_X, WINCH_Y - 12, label, color, big ? 28 : 22);
+    spawnParticles(WINCH_X, WINCH_Y, color, big ? 22 : 12, 160, 4);
+
+    if (!state.goalReachedThisLevel && state.money >= state.goal) {
+      state.goalReachedThisLevel = true;
+      spawnPopup(WINCH_X, WINCH_Y + 26, 'GOAL REACHED! ★', '#3cd070', 24);
+      sfx.levelClear();
+    }
+
+    updateHUD();
+  }
+
+  // =========================================================================
+  // Shop System
+  // =========================================================================
+  const SHOP_CATALOG = [
+    {
+      id: 'dynamite',
+      icon: '🧨',
+      name: 'Dynamite',
+      desc: 'Blow up a heavy rock mid-reel!',
+      basePrice: 120,
+      scale: 45,
+      repeatable: true,
+      quote: '"Got a giant boulder on the line? Blast it to smithereens!"',
+    },
+    {
+      id: 'strength',
+      icon: '💪',
+      name: 'Strength Drink',
+      desc: 'Reel heavy treasures way faster next level.',
+      basePrice: 180,
+      scale: 55,
+      repeatable: false,
+      quote: '"One sip of this tonic and gold feels like feathers!"',
+    },
+    {
+      id: 'clover',
+      icon: '🍀',
+      name: 'Lucky Clover',
+      desc: 'Much better prizes inside Mystery Bags.',
+      basePrice: 110,
+      scale: 35,
+      repeatable: false,
+      quote: '"Feeling lucky? Those ? bags will treat you right!"',
+    },
+    {
+      id: 'rockBook',
+      icon: '📘',
+      name: 'Rock Collectors',
+      desc: 'Rocks are worth 3× cash next level.',
+      basePrice: 90,
+      scale: 30,
+      repeatable: false,
+      quote: '"Turns plain old granite into respectable pocket change."',
+    },
+    {
+      id: 'diamondPolish',
+      icon: '💎',
+      name: 'Diamond Polish',
+      desc: 'Diamonds are worth $900 next level!',
+      basePrice: 220,
+      scale: 60,
+      repeatable: false,
+      quote: '"Makes every diamond shine bright enough to fetch top dollar!"',
+    },
+  ];
+
+  function openShop() {
+    state.mode = 'shop';
+    // Reset single-level buffs before shopping for the upcoming level
+    state.buffs = { strength: false, clover: false, rockBook: false, diamondPolish: false };
+    renderBuffStrip();
+
+    const nextLv = state.level + 1;
+    const nextGoal = getGoalForLevel(nextLv);
+    shopNextGoal.textContent = `Level ${nextLv} Goal: $${nextGoal.toLocaleString()}`;
+    shopQuote.textContent = '"Stock up for the next mine shaft, partner!"';
+
+    // Pick 4–5 items (always include Dynamite + Strength Drink + 2-3 others)
+    state.shopStock = SHOP_CATALOG.map((item) => {
+      const variance = Math.round((Math.random() * 0.45 - 0.15) * item.basePrice);
+      const price = Math.max(40, Math.round((item.basePrice + state.level * item.scale + variance) / 10) * 10);
+      return { ...item, price, bought: false };
+    });
+
+    renderShop();
+    showOverlay(overlayShop);
+  }
+
+  function renderShop() {
+    shopMoney.textContent = `$${state.money.toLocaleString()}`;
+    shopGrid.innerHTML = '';
+
+    for (const item of state.shopStock) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      const canAfford = state.money >= item.price;
+      card.className = 'shop-item' + (item.bought ? ' sold' : '') + (!item.bought && !canAfford ? ' cant-afford' : '');
+      card.innerHTML = `
+        <div class="shop-icon">${item.icon}</div>
+        <div class="shop-name">${item.name}</div>
+        <div class="shop-desc">${item.desc}</div>
+        <div class="shop-price">${item.bought ? 'OWNED ✓' : '$' + item.price}</div>
+      `;
+      card.addEventListener('mouseenter', () => {
+        shopQuote.textContent = item.quote;
+      });
+      card.addEventListener('click', () => {
+        if (item.bought) return;
+        if (state.money < item.price) {
+          sfx.tone(180, 0.12, 'sawtooth', 0.08, 120);
+          shopQuote.textContent = '"Not enough cash for that one, miner!"';
+          return;
+        }
+        state.money -= item.price;
+        sfx.buy();
+        if (item.id === 'dynamite') {
+          state.dynamite++;
+          shopQuote.textContent = `"Bought Dynamite! You now carry ${state.dynamite} stick${state.dynamite === 1 ? '' : 's'}."`;
+        } else {
+          state.buffs[item.id] = true;
+          item.bought = true;
+          shopQuote.textContent = `"${item.name} equipped for Level ${state.level + 1}!"`;
+        }
+        updateHUD();
+        renderBuffStrip();
+        renderShop();
+      });
+      shopGrid.appendChild(card);
+    }
+  }
+
+  // =========================================================================
+  // Flow & HUD Helpers
+  // =========================================================================
+  function showOverlay(target) {
+    [overlayTitle, overlayBanner, overlayShop, overlayPause, overlayGameover].forEach((el) => {
+      el.classList.toggle('hidden', el !== target);
+    });
+  }
+
+  function updateHUD() {
+    hudMoney.textContent = `$${state.money.toLocaleString()}`;
+    hudGoal.textContent = `$${state.goal.toLocaleString()}`;
+    hudLevel.textContent = String(state.level);
+    hudDynamite.textContent = String(state.dynamite);
+
+    const met = state.money >= state.goal;
+    hudMoney.classList.toggle('goal-met', met);
+    const pct = Math.min(100, (state.money / Math.max(1, state.goal)) * 100);
+    goalBar.style.width = `${pct}%`;
+    goalBar.classList.toggle('met', met);
+
+    const sec = Math.max(0, Math.ceil(state.timeLeft));
+    hudTime.textContent = String(sec);
+    hudTime.classList.toggle('danger', sec <= 10 && state.mode === 'playing');
+
+    const canDyn = state.mode === 'playing' && state.dynamite > 0 && state.claw.state === 'retracting' && Boolean(state.claw.caught);
+    btnDynamite.disabled = !canDyn;
+    btnDynamite.classList.toggle('ready', canDyn);
+  }
+
+  function renderBuffStrip() {
+    const badges = [];
+    if (state.buffs.strength) badges.push('💪 Strength');
+    if (state.buffs.clover) badges.push('🍀 Lucky');
+    if (state.buffs.rockBook) badges.push('📘 3× Rocks');
+    if (state.buffs.diamondPolish) badges.push('💎 $900 Gems');
+    buffStrip.innerHTML = badges.map((b) => `<div class="buff-pill">${b}</div>`).join('');
+  }
+
+  function startNewGame() {
+    state.level = 1;
+    state.money = 0;
+    state.dynamite = 1; // Start with 1 free dynamite so player can experience it!
+    state.buffs = { strength: false, clover: false, rockBook: false, diamondPolish: false };
+    hudEl.style.display = 'flex';
+    startLevel(1);
+  }
+
+  function startLevel(lv) {
+    state.level = lv;
+    state.goal = getGoalForLevel(lv);
+    state.timeLeft = 60;
+    state.lastWholeSecond = 60;
+    state.claw.angle = 0;
+    state.claw.swingTime = 0;
+    state.claw.length = state.claw.minLength;
+    state.claw.state = 'swinging';
+    state.claw.caught = null;
+    state.claw.swingSpeed = Math.min(2.15, 1.52 + (lv - 1) * 0.06);
+    state.minerAnim.state = 'idle';
+    state.minerAnim.timer = 0;
+
+    generateLevel(lv);
+    renderBuffStrip();
+    updateHUD();
+
+    const zone = ZONES[(lv - 1) % ZONES.length];
+    bannerTitle.textContent = `LEVEL ${lv}`;
+    bannerSub.textContent = `Goal: $${state.goal.toLocaleString()}`;
+    bannerZone.textContent = `⛏️ ${zone.name}`;
+    state.mode = 'banner';
+    state.bannerTimer = 1.65;
+    state.bannerNextAction = () => {
+      state.mode = 'playing';
+      showOverlay(null);
+      updateHUD();
+    };
+    showOverlay(overlayBanner);
+  }
+
+  function finishLevel() {
+    if (state.money >= state.goal) {
+      sfx.levelClear();
+      bannerTitle.textContent = `LEVEL ${state.level} COMPLETE!`;
+      bannerSub.textContent = `Cash: $${state.money.toLocaleString()} / Goal: $${state.goal.toLocaleString()}`;
+      bannerZone.textContent = 'HEADING TO THE GENERAL STORE...';
+      state.mode = 'banner';
+      state.bannerTimer = 1.85;
+      state.bannerNextAction = () => openShop();
+      showOverlay(overlayBanner);
+    } else {
+      sfx.gameOver();
+      state.mode = 'gameover';
+      if (state.money > highScore) {
+        highScore = state.money;
+        localStorage.setItem(HIGH_SCORE_KEY, String(highScore));
+      }
+      goMoney.textContent = `$${state.money.toLocaleString()}`;
+      goLevel.textContent = String(state.level);
+      goBest.textContent = `$${highScore.toLocaleString()}`;
+      goReason.textContent = `You needed $${(state.goal - state.money).toLocaleString()} more to clear Level ${state.level}.`;
+      titleHighscore.textContent = `🏆 High Score: $${highScore.toLocaleString()}`;
+      showOverlay(overlayGameover);
+    }
+  }
+
+  // =========================================================================
+  // Update Loop
+  // =========================================================================
+  function update(dt) {
+    // Clouds always drift
+    for (const c of state.clouds) {
+      c.x += c.v * dt;
+      if (c.x > W + 90) c.x = -90;
+    }
+
+    // Banner countdown
+    if (state.mode === 'banner') {
+      state.bannerTimer -= dt;
+      if (state.bannerTimer <= 0 && state.bannerNextAction) {
+        const fn = state.bannerNextAction;
+        state.bannerNextAction = null;
+        fn();
+      }
+      return;
+    }
+
+    // Title screen background animation
+    if (state.mode === 'title') {
+      state.claw.swingTime += dt * 1.25;
+      state.claw.angle = Math.sin(state.claw.swingTime) * 1.1;
+      return;
+    }
+
+    if (state.mode !== 'playing') return;
+
+    // Screen shake decay
+    if (state.shakeTime > 0) {
+      state.shakeTime = Math.max(0, state.shakeTime - dt);
+    }
+
+    // Timer
+    state.timeLeft -= dt;
+    const whole = Math.max(0, Math.ceil(state.timeLeft));
+    if (whole !== state.lastWholeSecond) {
+      state.lastWholeSecond = whole;
+      if (whole <= 10 && whole > 0) sfx.tick();
+      updateHUD();
+    }
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      finishLevel();
+      return;
+    }
+
+    // Miner animation timer
+    if (state.minerAnim.timer > 0) {
+      state.minerAnim.timer -= dt;
+      if (state.minerAnim.timer <= 0 && state.claw.state !== 'retracting') {
+        state.minerAnim.state = 'idle';
+      }
+    }
+
+    // Update Moles
+    for (const item of state.items) {
+      if (!item.alive || item.type !== 'mole') continue;
+      if (state.claw.caught === item) continue;
+      item.x += item.dir * item.speed * dt;
+      item.walkPhase += dt * 12;
+      if (item.x < item.minX) {
+        item.x = item.minX;
+        item.dir = 1;
+      } else if (item.x > item.maxX) {
+        item.x = item.maxX;
+        item.dir = -1;
+      }
+    }
+
+    // Update Thrown Dynamite
+    if (state.thrownDyn) {
+      state.thrownDyn.t += dt * 4.4;
+      const tip = getClawTip();
+      state.thrownDyn.tx = tip.x;
+      state.thrownDyn.ty = tip.y;
+      if (state.thrownDyn.t >= 1) {
+        const bx = tip.x;
+        const by = tip.y;
+        state.thrownDyn = null;
+        if (state.claw.caught) {
+          state.claw.caught.alive = false;
+          state.claw.caught = null;
+        }
+        triggerExplosion(bx, by, 72, false);
+        spawnPopup(bx, by - 16, 'BOOM!', '#ff8c66', 24);
+        updateHUD();
+      }
+    }
+
+    // Update Claw
+    const claw = state.claw;
+    if (claw.state === 'swinging') {
+      claw.swingTime += dt * claw.swingSpeed;
+      claw.angle = Math.sin(claw.swingTime) * claw.maxAngle;
+      claw.openAmount += (0.35 - claw.openAmount) * Math.min(1, dt * 10);
+    } else if (claw.state === 'extending') {
+      claw.length += claw.extendSpeed * dt;
+      claw.openAmount += (0.75 - claw.openAmount) * Math.min(1, dt * 14);
+      const tip = getClawTip();
+
+      // Check item collisions
+      let hit = null;
+      for (const item of state.items) {
+        if (!item.alive) continue;
+        const dist = Math.hypot(tip.x - item.x, tip.y - item.y);
+        if (dist <= item.r + 7) {
+          hit = item;
+          break;
+        }
+      }
+
+      if (hit) {
+        if (hit.type === 'tnt') {
+          hit.alive = false;
+          triggerExplosion(hit.x, hit.y, 120, true);
+          spawnPopup(hit.x, hit.y - 18, 'KABOOM!', '#ff5544', 28);
+          claw.state = 'retracting';
+          claw.caught = null;
+        } else {
+          claw.caught = hit;
+          claw.state = 'retracting';
+          if (hit.type === 'gold') {
+            sfx.grabGold(hit.value >= 250);
+            spawnParticles(hit.x, hit.y, '#ffd24c', 10, 110, 3.5);
+          } else if (hit.type === 'diamond' || (hit.type === 'mole' && hit.hasDiamond)) {
+            sfx.grabDiamond();
+            spawnParticles(hit.x, hit.y, '#7ef9ff', 14, 130, 3.5);
+          } else if (hit.type === 'rock') {
+            sfx.grabRock();
+            spawnParticles(hit.x, hit.y, '#9c9388', 10, 90, 4);
+            addShake(4, 0.12);
+          } else if (hit.type === 'mystery') {
+            sfx.grabMystery();
+            spawnParticles(hit.x, hit.y, '#ffe066', 12, 110, 3.5);
+          } else {
+            sfx.grabRock();
+          }
+          updateHUD();
+        }
+      } else if (tip.x < 16 || tip.x > W - 16 || tip.y > H - 14) {
+        // Hit screen boundary
+        claw.state = 'retracting';
+        sfx.tone(170, 0.08, 'triangle', 0.07, 110);
+      }
+    } else if (claw.state === 'retracting') {
+      const caught = claw.caught;
+      let speed = claw.retractBaseSpeed;
+      if (caught) {
+        const effWeight = state.buffs.strength ? Math.max(1.05, caught.weight * 0.44) : caught.weight;
+        speed = Math.max(58, claw.retractBaseSpeed / effWeight);
+        claw.openAmount += (0.08 - claw.openAmount) * Math.min(1, dt * 15);
+      } else {
+        speed = claw.retractBaseSpeed * 1.35;
+        claw.openAmount += (0.2 - claw.openAmount) * Math.min(1, dt * 12);
+      }
+
+      claw.length -= speed * dt;
+      state.minerAnim.crankAngle += dt * (speed / 22);
+      if (caught && caught.weight >= 3.2 && !state.buffs.strength) {
+        state.minerAnim.sweatTimer += dt;
+      }
+
+      // Winch ratchet sound
+      sfx.winchTickAccum += dt * (speed / 38);
+      if (sfx.winchTickAccum >= 1) {
+        sfx.winchTickAccum = 0;
+        sfx.winchTick(Boolean(caught && caught.weight >= 2.8));
+      }
+
+      if (caught) {
+        const tip = getClawTip();
+        caught.x = tip.x + Math.sin(claw.angle) * (caught.r * 0.55);
+        caught.y = tip.y + Math.cos(claw.angle) * (caught.r * 0.55);
+      }
+
+      if (claw.length <= claw.minLength) {
+        claw.length = claw.minLength;
+        claw.state = 'swinging';
+        if (caught) {
+          caught.alive = false;
+          claw.caught = null;
+          bankCaughtItem(caught);
+        }
+        updateHUD();
+
+        // Early level clear if every valuable item on the board is cleared!
+        const anyValuableLeft = state.items.some((it) => it.alive && it.type !== 'tnt');
+        if (!anyValuableLeft && state.money >= state.goal) {
+          finishLevel();
+          return;
+        }
+      }
+    }
+
+    // Particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      if (p.ring) {
+        const prog = 1 - p.life / p.maxLife;
+        p.r = 12 + (p.maxR - 12) * prog;
+      } else {
+        p.vy += p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+    }
+
+    // Floating Popups
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.life -= dt;
+      pop.y -= 44 * dt;
+      if (pop.life <= 0) state.popups.splice(i, 1);
+    }
+  }
+
+  // =========================================================================
+  // Rendering
+  // =========================================================================
+  function drawBackground(timeSec) {
+    const zone = ZONES[(state.level - 1) % ZONES.length];
+
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+    skyGrad.addColorStop(0, zone.skyTop);
+    skyGrad.addColorStop(1, zone.skyBot);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, GROUND_Y);
+
+    // Sun / Glow
+    const sunGrad = ctx.createRadialGradient(W * 0.78, 52, 8, W * 0.78, 52, 95);
+    sunGrad.addColorStop(0, 'rgba(255, 248, 200, 0.9)');
+    sunGrad.addColorStop(0.35, 'rgba(255, 210, 110, 0.35)');
+    sunGrad.addColorStop(1, 'rgba(255, 210, 110, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(W * 0.65, 0, 220, GROUND_Y);
+
+    // Clouds
+    ctx.fillStyle = 'rgba(255, 248, 235, 0.32)';
+    for (const c of state.clouds) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 16 * c.s, 0, Math.PI * 2);
+      ctx.arc(c.x + 15 * c.s, c.y - 4 * c.s, 13 * c.s, 0, Math.PI * 2);
+      ctx.arc(c.x - 14 * c.s, c.y + 2 * c.s, 12 * c.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Distant mesas / hills
+    ctx.fillStyle = zone.hillBack;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    ctx.lineTo(0, 92);
+    ctx.lineTo(130, 72);
+    ctx.lineTo(240, 88);
+    ctx.lineTo(390, 68);
+    ctx.lineTo(560, 86);
+    ctx.lineTo(740, 66);
+    ctx.lineTo(860, 82);
+    ctx.lineTo(W, 74);
+    ctx.lineTo(W, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = zone.hillFront;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    ctx.lineTo(0, 108);
+    ctx.quadraticCurveTo(180, 86, 360, 108);
+    ctx.quadraticCurveTo(640, 90, W, 106);
+    ctx.lineTo(W, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Underground earth gradient
+    const soilGrad = ctx.createLinearGradient(0, GROUND_Y, 0, H);
+    soilGrad.addColorStop(0, zone.soilTop);
+    soilGrad.addColorStop(0.45, zone.soilMid);
+    soilGrad.addColorStop(1, zone.soilBot);
+    ctx.fillStyle = soilGrad;
+    ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+
+    // Subtle geological strata bands
+    ctx.fillStyle = zone.strata;
+    for (let i = 0; i < 6; i++) {
+      const y = GROUND_Y + 45 + i * 78;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(W * 0.3, y - 16, W * 0.7, y + 18, W, y - 6);
+      ctx.lineTo(W, y + 26);
+      ctx.bezierCurveTo(W * 0.7, y + 46, W * 0.3, y + 12, 0, y + 28);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Embedded pebbles
+    for (const p of state.pebbles) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = `rgba(255, 225, 185, ${p.alpha})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r * 1.3, p.r * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Scorch marks from TNT
+    for (const s of state.scorchMarks) {
+      const sg = ctx.createRadialGradient(s.x, s.y, 4, s.x, s.y, s.r);
+      sg.addColorStop(0, `rgba(12, 8, 6, ${s.alpha})`);
+      sg.addColorStop(1, 'rgba(12, 8, 6, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ground lip / grassy-rocky crust
+    ctx.fillStyle = '#3b2110';
+    ctx.fillRect(0, GROUND_Y - 4, W, 10);
+    ctx.fillStyle = '#5a7d32';
+    ctx.fillRect(0, GROUND_Y - 6, W, 5);
+
+    // Wooden mining deck under the miner
+    ctx.fillStyle = '#5c3417';
+    ctx.fillRect(WINCH_X - 76, GROUND_Y - 12, 152, 14);
+    ctx.strokeStyle = '#2e1608';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(WINCH_X - 76, GROUND_Y - 12, 152, 14);
+
+    // Timber A-frame & hanging lantern
+    ctx.strokeStyle = '#472510';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(WINCH_X - 66, GROUND_Y - 12);
+    ctx.lineTo(WINCH_X - 52, GROUND_Y - 64);
+    ctx.lineTo(WINCH_X + 52, GROUND_Y - 64);
+    ctx.lineTo(WINCH_X + 66, GROUND_Y - 12);
+    ctx.stroke();
+
+    // Flickering lantern on left timber
+    const flicker = 0.88 + Math.sin(timeSec * 14) * 0.12;
+    const lx = WINCH_X - 52;
+    const ly = GROUND_Y - 48;
+    const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 36 * flicker);
+    lg.addColorStop(0, 'rgba(255, 224, 120, 0.85)');
+    lg.addColorStop(1, 'rgba(255, 160, 40, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 36 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe588';
+    ctx.fillRect(lx - 3, ly - 5, 6, 9);
+    ctx.strokeStyle = '#2b160a';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(lx - 3, ly - 5, 6, 9);
+
+    // Underground vignette
+    const vig = ctx.createRadialGradient(W / 2, H * 0.56, H * 0.25, W / 2, H * 0.56, W * 0.65);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  }
+
+  function drawMiner(timeSec) {
+    const mx = WINCH_X + 22;
+    const my = GROUND_Y - 14;
+    const anim = state.minerAnim;
+
+    const bob = anim.state === 'celebrate' ? -Math.abs(Math.sin(timeSec * 14)) * 7 : 0;
+    const strain = state.claw.state === 'retracting' && state.claw.caught && state.claw.caught.weight >= 3 && !state.buffs.strength;
+    const lean = strain ? Math.sin(timeSec * 22) * 2.5 : 0;
+
+    ctx.save();
+    ctx.translate(mx + lean, my + bob);
+
+    // Body / Red flannel shirt + overalls
+    ctx.fillStyle = '#c0392b';
+    ctx.beginPath();
+    ctx.roundRect(-14, -36, 28, 24, 6);
+    ctx.fill();
+
+    // Denim overalls
+    ctx.fillStyle = '#2c5282';
+    ctx.fillRect(-12, -22, 24, 18);
+    ctx.fillRect(-10, -34, 4, 14);
+    ctx.fillRect(6, -34, 4, 14);
+
+    // Gold overall buttons
+    ctx.fillStyle = '#ffd24c';
+    ctx.beginPath();
+    ctx.arc(-8, -22, 2, 0, Math.PI * 2);
+    ctx.arc(8, -22, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#f5c69d';
+    ctx.beginPath();
+    ctx.arc(0, -45, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bushy beard
+    ctx.fillStyle = '#d9d2c7';
+    ctx.beginPath();
+    ctx.arc(0, -41, 10, 0.15, Math.PI - 0.15);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#22140c';
+    if (anim.state === 'grimace' || strain) {
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#22140c';
+      ctx.beginPath();
+      ctx.moveTo(-6, -48); ctx.lineTo(-2, -46);
+      ctx.moveTo(6, -48); ctx.lineTo(2, -46);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(-4, -47, 1.6, 0, Math.PI * 2);
+      ctx.arc(4, -47, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Miner Helmet
+    ctx.fillStyle = '#f1c40f';
+    ctx.beginPath();
+    ctx.arc(0, -50, 12.5, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#d49a00';
+    ctx.fillRect(-14, -51, 28, 3.5);
+    // Headlamp
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath();
+    ctx.arc(-2, -55, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arm turning winch crank
+    const crankX = -22 + Math.cos(anim.crankAngle) * 7;
+    const crankY = -20 + Math.sin(anim.crankAngle) * 7;
+    ctx.strokeStyle = '#c0392b';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-10, -28);
+    ctx.lineTo(crankX, crankY);
+    ctx.stroke();
+
+    // Sweat drop if straining
+    if (strain && Math.sin(timeSec * 10) > 0) {
+      ctx.fillStyle = '#7ef9ff';
+      ctx.beginPath();
+      ctx.arc(13, -50 + (timeSec * 25 % 10), 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Celebration fist pump
+    if (anim.state === 'celebrate') {
+      ctx.strokeStyle = '#c0392b';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(11, -28);
+      ctx.lineTo(18, -48);
+      ctx.stroke();
+      ctx.fillStyle = '#f5c69d';
+      ctx.beginPath();
+      ctx.arc(18, -50, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Winch drum & pulley at WINCH_X, WINCH_Y
+    ctx.save();
+    ctx.translate(WINCH_X, WINCH_Y - 6);
+    ctx.fillStyle = '#4a4e57';
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#22252a';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Rotating spokes
+    ctx.rotate(anim.crankAngle);
+    ctx.strokeStyle = '#c6ccd4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0); ctx.lineTo(8, 0);
+    ctx.moveTo(0, -8); ctx.lineTo(0, 8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd24c';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGold(item, timeSec) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.rotate(item.rot);
+
+    // Drop shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.beginPath();
+    item.poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + 3, p.y + 4) : ctx.lineTo(p.x + 3, p.y + 4)));
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold body gradient
+    const g = ctx.createRadialGradient(-item.r * 0.3, -item.r * 0.3, item.r * 0.1, 0, 0, item.r * 1.15);
+    g.addColorStop(0, '#fff7b2');
+    g.addColorStop(0.35, '#ffd24c');
+    g.addColorStop(0.75, '#d68900');
+    g.addColorStop(1, '#8f4f00');
+
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    item.poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#6b3800';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Inner specular facet
+    ctx.fillStyle = 'rgba(255, 250, 205, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(-item.r * 0.24, -item.r * 0.24, item.r * 0.34, item.r * 0.18, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Periodic sparkle glint
+    const sparkle = Math.sin(timeSec * 3.1 + item.glintPhase);
+    if (sparkle > 0.86) {
+      const alpha = (sparkle - 0.86) / 0.14;
+      drawStarGlint(item.x - item.r * 0.3, item.y - item.r * 0.3, 6 + alpha * 5, `rgba(255, 252, 220, ${alpha})`);
+    }
+  }
+
+  function drawRock(item) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.rotate(item.rot);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    item.poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + 3, p.y + 4) : ctx.lineTo(p.x + 3, p.y + 4)));
+    ctx.closePath();
+    ctx.fill();
+
+    const g = ctx.createRadialGradient(-item.r * 0.25, -item.r * 0.25, item.r * 0.1, 0, 0, item.r * 1.1);
+    g.addColorStop(0, '#a6a098');
+    g.addColorStop(0.55, '#6e6862');
+    g.addColorStop(1, '#3d3935');
+
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    item.poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#292623';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Cracks
+    ctx.strokeStyle = 'rgba(30, 26, 22, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-item.r * 0.35, -item.r * 0.1);
+    ctx.lineTo(0, item.r * 0.08);
+    ctx.lineTo(item.r * 0.28, -item.r * 0.15);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawDiamond(x, y, r, timeSec, phase) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Outer glow
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2);
+    glow.addColorStop(0, 'rgba(130, 245, 255, 0.5)');
+    glow.addColorStop(1, 'rgba(130, 245, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cut gem shape
+    const g = ctx.createLinearGradient(-r, -r, r, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.4, '#88f4ff');
+    g.addColorStop(1, '#1fa2d6');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.65, -r * 0.65);
+    ctx.lineTo(r * 0.65, -r * 0.65);
+    ctx.lineTo(r * 1.05, -r * 0.1);
+    ctx.lineTo(0, r * 1.05);
+    ctx.lineTo(-r * 1.05, -r * 0.1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#d9fcff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Inner facets
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.05, -r * 0.1);
+    ctx.lineTo(r * 1.05, -r * 0.1);
+    ctx.moveTo(-r * 0.45, -r * 0.1);
+    ctx.lineTo(0, r * 1.05);
+    ctx.lineTo(r * 0.45, -r * 0.1);
+    ctx.stroke();
+
+    ctx.restore();
+
+    const tw = 0.5 + 0.5 * Math.sin(timeSec * 6 + phase);
+    if (tw > 0.55) {
+      drawStarGlint(x - r * 0.45, y - r * 0.5, 5 + tw * 5, `rgba(255, 255, 255, ${tw})`);
+    }
+  }
+
+  function drawMysteryBag(item) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.rotate(item.rot);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(2, 6, 20, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bag sack body
+    const g = ctx.createRadialGradient(-6, -4, 3, 0, 2, 24);
+    g.addColorStop(0, '#e3be86');
+    g.addColorStop(0.65, '#b88649');
+    g.addColorStop(1, '#754e22');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-9, -15);
+    ctx.quadraticCurveTo(-22, -2, -18, 13);
+    ctx.quadraticCurveTo(0, 22, 18, 13);
+    ctx.quadraticCurveTo(22, -2, 9, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#4d2f12';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top ruffled tie
+    ctx.fillStyle = '#c99757';
+    ctx.beginPath();
+    ctx.moveTo(-8, -15);
+    ctx.lineTo(-12, -23);
+    ctx.lineTo(0, -19);
+    ctx.lineTo(12, -23);
+    ctx.lineTo(8, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Red tie ribbon
+    ctx.fillStyle = '#c0392b';
+    ctx.fillRect(-10, -16, 20, 4);
+
+    // Question mark
+    ctx.fillStyle = '#fff5cc';
+    ctx.font = '900 20px Trebuchet MS, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', 0, 3);
+
+    ctx.restore();
+  }
+
+  function drawTNT(item) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(3, 19, 19, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Red barrel
+    const g = ctx.createLinearGradient(-18, 0, 18, 0);
+    g.addColorStop(0, '#962218');
+    g.addColorStop(0.45, '#e74c3c');
+    g.addColorStop(1, '#7d1810');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(-18, -21, 36, 42, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#3b0b07';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Iron bands
+    ctx.fillStyle = '#2d3138';
+    ctx.fillRect(-19, -14, 38, 5);
+    ctx.fillRect(-19, 9, 38, 5);
+
+    // Label band
+    ctx.fillStyle = '#f8e6be';
+    ctx.fillRect(-17, -7, 34, 14);
+    ctx.fillStyle = '#b01c11';
+    ctx.font = '900 12px Trebuchet MS, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TNT', 0, 0.5);
+
+    ctx.restore();
+  }
+
+  function drawMole(item, timeSec) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.scale(item.dir, 1);
+
+    const waddle = Math.sin(item.walkPhase) * 2;
+
+    // Subtle tunnel dust behind mole
+    ctx.fillStyle = 'rgba(20, 10, 5, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 22, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = '#6b4f3a';
+    ctx.beginPath();
+    ctx.ellipse(0, waddle * 0.5, 16, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#362417';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Pink snout
+    ctx.fillStyle = '#f2a7a7';
+    ctx.beginPath();
+    ctx.ellipse(14, 1 + waddle * 0.4, 5, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Little mining glasses
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(8, -4 + waddle * 0.4, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Little paws
+    ctx.fillStyle = '#e09a82';
+    ctx.beginPath();
+    ctx.arc(-8, 10 - waddle, 3.5, 0, Math.PI * 2);
+    ctx.arc(7, 10 + waddle, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Diamond carried on nose!
+    if (item.hasDiamond) {
+      drawDiamond(item.x + item.dir * 21, item.y - 4, 9, timeSec, item.glintPhase);
+    }
+  }
+
+  function drawStarGlint(x, y, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.lineTo(Math.cos(a) * size, Math.sin(a) * size);
+      ctx.lineTo(Math.cos(a + Math.PI / 4) * (size * 0.24), Math.sin(a + Math.PI / 4) * (size * 0.24));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawClawAndRope() {
+    const claw = state.claw;
+    const tip = getClawTip();
+
+    // Subtle short aim guide while swinging
+    if (claw.state === 'swinging' && state.mode === 'playing') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 232, 160, 0.28)';
+      ctx.setLineDash([5, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(
+        WINCH_X + Math.sin(claw.angle) * (claw.length + 78),
+        WINCH_Y + Math.cos(claw.angle) * (claw.length + 78)
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rope
+    ctx.save();
+    ctx.strokeStyle = '#2d1c10';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(WINCH_X, WINCH_Y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c89d66';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(WINCH_X, WINCH_Y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // Articulated metallic claw at tip
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(-claw.angle);
+
+    // Hub
+    ctx.fillStyle = '#6c7582';
+    ctx.strokeStyle = '#1f2329';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const spread = 0.22 + claw.openAmount * 0.58;
+    // Left & right prongs
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(side * spread);
+      ctx.strokeStyle = '#1f2329';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 3);
+      ctx.lineTo(side * 12, 13);
+      ctx.lineTo(side * 6, 25);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#cfd6e0';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawThrownDynamite() {
+    const d = state.thrownDyn;
+    if (!d) return;
+    const x = d.x + (d.tx - d.x) * d.t;
+    const y = d.y + (d.ty - d.y) * d.t;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(d.t * 14);
+    ctx.fillStyle = '#e74c3c';
+    ctx.fillRect(-4, -10, 8, 20);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(-4, -3, 8, 3);
+    // Sparking fuse
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(0, -13, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    for (const p of state.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      if (p.ring) {
+        ctx.save();
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.lineWidth = 5 * alpha;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha + 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    for (const pop of state.popups) {
+      const alpha = Math.min(1, pop.life / (pop.maxLife * 0.45));
+      const scale = pop.life > pop.maxLife - 0.15 ? 1 + (pop.life - (pop.maxLife - 0.15)) * 2 : 1;
+      ctx.save();
+      ctx.translate(pop.x, pop.y);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${pop.size}px Trebuchet MS, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(20, 10, 4, 0.9)';
+      ctx.strokeText(pop.text, 0, 0);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  function render(nowMs) {
+    const timeSec = nowMs / 1000;
+    const scaleX = canvas.width / W;
+    const scaleY = canvas.height / H;
+
+    ctx.save();
+    ctx.scale(scaleX, scaleY);
+
+    // Apply screen shake
+    if (state.shakeTime > 0) {
+      const m = state.shakeMag * (state.shakeTime / 0.35);
+      ctx.translate((Math.random() - 0.5) * m * 2, (Math.random() - 0.5) * m * 2);
+    }
+
+    drawBackground(timeSec);
+
+    // Draw items
+    for (const item of state.items) {
+      if (!item.alive) continue;
+      if (item.type === 'gold') drawGold(item, timeSec);
+      else if (item.type === 'rock') drawRock(item);
+      else if (item.type === 'diamond') drawDiamond(item.x, item.y, item.r, timeSec, item.glintPhase);
+      else if (item.type === 'mystery') drawMysteryBag(item);
+      else if (item.type === 'tnt') drawTNT(item);
+      else if (item.type === 'mole') drawMole(item, timeSec);
+    }
+
+    drawClawAndRope();
+    drawMiner(timeSec);
+    drawThrownDynamite();
+    drawEffects();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // Input Handling
+  // =========================================================================
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 2) {
+      throwDynamite();
+      return;
+    }
+    launchClaw();
+  });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowDown', 'ArrowUp'].includes(e.code)) {
+      e.preventDefault();
+    }
+    if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+      if (state.mode === 'playing') launchClaw();
+    } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyD') {
+      if (state.mode === 'playing') throwDynamite();
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (state.mode === 'playing') {
+        state.mode = 'paused';
+        showOverlay(overlayPause);
+      } else if (state.mode === 'paused') {
+        state.mode = 'playing';
+        showOverlay(null);
+      }
+    } else if (e.code === 'KeyM') {
+      toggleMute();
+    }
+  });
+
+  function toggleMute() {
+    sfx.muted = !sfx.muted;
+    btnMute.textContent = sfx.muted ? '🔇' : '🔊';
+  }
+
+  btnDynamite.addEventListener('click', (e) => {
+    e.stopPropagation();
+    throwDynamite();
+  });
+
+  btnMute.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMute();
+  });
+
+  btnPause.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.mode === 'playing') {
+      state.mode = 'paused';
+      showOverlay(overlayPause);
+    }
+  });
+
+  document.getElementById('btn-start').addEventListener('click', () => {
+    sfx.ensure();
+    startNewGame();
+  });
+
+  document.getElementById('btn-next-level').addEventListener('click', () => {
+    startLevel(state.level + 1);
+  });
+
+  document.getElementById('btn-resume').addEventListener('click', () => {
+    state.mode = 'playing';
+    showOverlay(null);
+  });
+
+  document.getElementById('btn-restart-pause').addEventListener('click', () => {
+    startNewGame();
+  });
+
+  document.getElementById('btn-play-again').addEventListener('click', () => {
+    startNewGame();
+  });
+
+  // =========================================================================
+  // Main Loop & Title Preview Setup
+  // =========================================================================
+  generateLevel(1); // Populate scenic background items for the title screen
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render(now);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

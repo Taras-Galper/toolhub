@@ -1,0 +1,11 @@
+id: col-rs-web
+name: Colonization (web)
+description: Browser build of the Colonization rewrite in Rust.
+version: 1.0.0
+language: rust
+kind: static
+tags:
+- game
+- strategy
+- rust
+dist: dist

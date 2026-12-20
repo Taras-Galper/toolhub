@@ -1,0 +1,8 @@
+id: sign-studio
+name: Sign Studio
+description: Plan signage and facade cladding on location photos, draw panel joints, and prepare day or night visualizations for ChatGPT.
+version: 1.0.0
+language: node
+kind: web
+tags: [signage, cladding, visualization]
+run: node server.mjs

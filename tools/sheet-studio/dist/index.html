@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sheet Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: shop-floor tool, quiet and exact
+   IDEA: a press brake bench with a drafting sheet beside it
+   PICTURE: the part itself, folding and unfolding, with the cut sheet under it
+   COLOUR and TYPE: warm grey bench, graphite ink, sign-shop orange accent; cut red, groove blue; IBM Plex
+   LAYOUT: controls column left, model large right, flat pattern strip below it */
+:root{color-scheme:light dark;--bg:light-dark(#eceae4,#15171a);--panel:light-dark(#f8f7f3,#1d2024);--ink:light-dark(#171a1f,#e8e6e0);--mute:light-dark(#6b6f76,#9097a0);--line:light-dark(#d6d3cb,#30343a);--acc:#ff5a1f;--cut:light-dark(#d01818,#ff5a5a);--groove:light-dark(#1a55d0,#6ea0ff);--field:light-dark(#fff,#262a30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;height:100vh;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+input,button{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.brand i{width:14px;height:14px;background:var(--acc);clip-path:polygon(0 0,100% 0,100% 100%,30% 100%,30% 30%,0 30%)}
+#pname{width:110px;font-weight:600}#qty{width:64px}
+.hf{display:flex;align-items:center;gap:6px}.hf span{color:var(--mute);font-size:13px}
+#presets{display:flex;gap:4px;flex-wrap:wrap}#presets button{font-size:13px;min-height:32px;padding:4px 10px}#presets button,.tool{border:1px solid var(--line);background:transparent;border-radius:6px;padding:6px 10px;min-height:36px}
+#presets button:hover,.tool:hover{border-color:var(--ink)}
+.sp{flex:1}.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}.primary:disabled{opacity:.6}
+.filebtn{position:relative;overflow:hidden;font-size:15px;color:var(--ink);display:inline-flex;justify-content:center}.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+</style>
+<header>
+  <div class="brand"><i></i>Sheet Studio</div>
+  <label class="hf"><span>Part</span><input id="pname"></label>
+  <label class="hf"><span>Qty</span><input id="qty" type="number" min="1"></label>
+  <div class="seg" id="space"><button data-s="part" class="on">Part</button><button data-s="asm">Assembly</button><button data-s="batch">Batch</button></div>
+  <div class="sp"></div>
+  <button class="tool" id="undo" title="Undo (Ctrl+Z)">↶</button><button class="tool" id="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+  <button class="tool" id="newb" title="Start a new batch">New</button>
+  <label class="tool filebtn">Open<input type="file" id="open" accept=".json,application/json"></label>
+  <button class="tool" id="json">Save</button>
+  <button class="tool" id="dxf">DXF</button>
+  <button class="tool primary" id="pdf">Drawing PDF</button>
+</header>
+<style>
+main{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:0}
+#side{overflow:auto;padding:14px 16px 40px;border-right:1px solid var(--line);background:var(--panel)}
+#batchbox{padding-top:0}.muted{font-weight:400;color:var(--mute)}
+.blist{display:grid;gap:4px;max-height:220px;overflow:auto}
+.bitem{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:6px;padding-left:2px}.bitem.on{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+.bname{flex:1;text-align:left;border:0;background:transparent;padding:6px 8px;min-height:34px;font-weight:500;display:flex;gap:8px;align-items:center}
+.bname span,#labels span{color:var(--mute);font:400 12px "IBM Plex Mono",monospace}
+.bname i,#labels i{font-style:normal;font-size:10px;font-weight:600;background:var(--acc);color:#fff;border-radius:4px;padding:1px 5px}
+.ai-btn{border-color:var(--acc)!important;color:var(--acc)}.ai-btn[hidden]{display:none}
+#aiStatus{margin-top:8px;font-size:13px;padding:8px 10px;border-radius:6px;background:light-dark(#fff3ec,#2e211b)}#aiStatus.err{background:light-dark(#fde8e8,#3a1d1d)}#aiStatus.done{background:light-dark(#eaf6ee,#1b2e22)}
+#aiStatus ul{margin:6px 0 0;padding-left:18px}#aiStatus .add{margin-left:8px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--acc);border-right-color:transparent;border-radius:50%;margin-right:8px;vertical-align:-1px;animation:sp 0.8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+.grp.ainote{border:1px solid var(--acc);border-radius:8px;padding:10px 12px;margin-top:10px}.ainote p{margin:0;font-size:13px;white-space:pre-wrap}
+.grp{padding:12px 0;border-bottom:1px solid var(--line)}.gh{font-weight:600;font-size:13px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;cursor:default}
+summary.gh{cursor:pointer;margin:0}details[open] summary{margin-bottom:8px}
+input[type=number],#pname{width:84px;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);font:15px "IBM Plex Mono",monospace;text-align:right}
+#pname{text-align:left;font-family:"IBM Plex Sans"}
+.row{display:flex;gap:10px;margin-top:8px;align-items:center}.row.wrap{flex-wrap:wrap}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute)}.hf{flex-direction:row}
+.row label input{width:72px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 10px;min-height:34px;font-size:13px;color:var(--mute)}
+.seg button+button{border-left:1px solid var(--line)}.seg button.on{background:var(--ink);color:var(--bg)}
+.face{display:flex;align-items:center;gap:6px}.fi{width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;display:grid;place-items:center}
+.face input{width:110px}
+.ic{border:1px solid transparent;background:transparent;border-radius:6px;width:34px;height:34px;color:var(--mute);font-size:16px}.ic:hover{border-color:var(--line);color:var(--ink)}.ic[aria-pressed=true]{color:var(--acc)}
+.corner{margin:6px 0 6px 10px;padding:6px 0 6px 18px;border-left:2px dashed var(--acc);display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}.corner input{width:64px}
+.add{border:1px solid var(--line);background:transparent;border-radius:6px;padding:4px 10px;font-size:13px;font-weight:500}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.pair .seg button{padding:6px 6px;font-size:12px}.pair .row label input{width:62px}
+</style>
+<main>
+<aside id="side"><div id="batchbox" class="grp"></div><div class="grp"><div class="gh">Shape</div><div id="presets"></div></div><div id="ctl"></div></aside>
+<style>
+.stage{display:grid;grid-template-rows:minmax(0,1fr) minmax(170px,30%);min-height:0}
+#view{position:relative;min-height:0;background:radial-gradient(120% 90% at 50% 30%,light-dark(#faf9f6,#23272c),var(--bg))}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
+.hud,.size,#fit{z-index:1}
+.hud{position:absolute;left:14px;top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#mode{background:var(--panel)}
+#fold{width:140px;accent-color:var(--acc)}
+.size{position:absolute;right:14px;top:12px;text-align:right;font-size:12px;color:var(--mute)}.size b{display:block;font:500 17px "IBM Plex Mono",monospace;color:var(--ink)}
+#fit{position:absolute;right:14px;bottom:12px;background:var(--panel)}
+.flatbox{position:relative;border-top:1px solid var(--line);background:var(--panel);padding:10px 14px}
+.flatbox svg{cursor:grab;touch-action:none;position:absolute;inset:30px 14px 10px;width:calc(100% - 28px);height:calc(100% - 40px)}
+.fh{display:flex;gap:14px;font-size:12px;color:var(--mute)}.fh b{font:500 13px "IBM Plex Mono",monospace;color:var(--ink)}
+.fh{align-items:center;flex-wrap:wrap}#layers{display:flex;gap:4px;flex-wrap:wrap}
+#layers button{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 10px;font-size:12px;color:var(--ink);min-height:28px;display:inline-flex;align-items:center;gap:6px}
+#layers button[aria-pressed=false]{opacity:.45;text-decoration:line-through}#layers i{display:inline-block;width:14px;height:2px}#layers b{font:500 12px "IBM Plex Mono",monospace}
+.pe{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute)}.pe .seg button{padding:5px 7px;min-height:30px;font-size:12px}
+.prm{border-color:#e0242b!important;color:#e0242b}
+.ovr{margin:4px 0 2px 28px;border:1px dashed var(--acc);background:transparent;border-radius:99px;padding:2px 10px;font-size:12px;color:var(--acc)}
+#labels{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+#labels button{position:absolute;left:0;top:0;pointer-events:auto;border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:3px 10px;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;white-space:nowrap}
+#labels button.on{border-color:var(--acc);color:var(--acc)}
+body[data-space=batch] .hud{display:flex}
+#pop{position:absolute;z-index:2;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;padding:8px 12px 12px;box-shadow:0 8px 24px rgb(0 0 0/.18);display:grid;gap:8px;min-width:170px}
+#pop[hidden]{display:none}.ph{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px}
+#pop label{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;font-size:13px}#pop input{width:90px}
+input.hit{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 30%,transparent)}
+#fit-status{font-weight:600;font-size:12px;padding:2px 8px;border-radius:99px;background:#1f8a4c;color:#fff}#fit-status.bad{background:#e0242b}#fit-status[hidden]{display:none}
+#clash-list{margin:8px 0 0;padding-left:18px;font-size:13px;color:#e0242b}#clash-list:empty{display:none}
+.asm{border-bottom:2px solid var(--acc)}#view.asm .hud{display:none}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:.25s;pointer-events:none}#toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:760px){body{height:auto;overflow:auto}main{grid-template-columns:1fr}.stage{grid-template-rows:60vh 220px;order:-1}#side{border-right:0}main>aside{order:2}}
+</style>
+<section class="stage">
+  <div id="view">
+    <div class="hud"><div class="seg" id="mode"><button data-f="1" class="on">Folded</button><button data-f="0">Flat</button></div>
+      <input id="fold" type="range" min="0" max="1" step="0.01" value="1" aria-label="Fold"></div>
+    <div class="size"><span id="slabel">Folded</span><b id="fsize">–</b></div>
+    <button class="tool" id="fit">Fit</button>
+    <div id="pop" hidden></div>
+    <div id="labels"></div>
+  </div>
+  <div class="flatbox"><div class="fh">Flat pattern <b id="flatdim">–</b><span id="layers"><button data-l="cut"><i style="background:var(--cut)"></i>Cut</button><button data-l="groove"><i style="background:var(--groove)"></i>Groove</button><button data-l="corner"><i style="background:var(--acc);height:3px"></i>Corner groove <b id="mitcount"></b></button></span></div>
+    <svg id="flat" preserveAspectRatio="xMidYMid meet"></svg></div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>/* ---- Sheet Studio core: flat pattern for V-groove composite trays (mm) ---- */
+const Core = (() => {
+  const SQ = Math.SQRT2;
+  function consts(b) {
+    const BA = Math.PI / 2 * (b.r + b.k * b.t), SB = b.r + b.t;
+    return { BA, SB, M: SB - BA / 2 };
+  }
+  function edgeOf(e, b) { // effective return depth after male/female
+    if (!e || e.type === "none") return { type: "none" };
+    const ret = e.type === "hook" && !e.male ? e.ret - b.female : e.ret;
+    // a plain return with a lip folds exactly like a hook of that depth
+    if (e.type === "flange" && e.rlip > 0) return { type: "hook", ret: e.ret, lip: e.rlip, lipOut: false };
+    return { type: e.type, ret, lip: e.lip, lipOut: e.lipOut === true };
+  }
+  function edgeGeo(e, h, C) {
+    const { BA, SB } = C;
+    if (e.type === "none") return { type: "none", fy: h, edge: h };
+    const fy = h - SB, g1 = fy + BA / 2;
+    if (e.type === "flange") return { type: "flange", fy, g1, edge: fy + BA + (e.ret - SB), ret: e.ret };
+    const z2 = fy + BA + (e.ret - 2 * SB);
+    return { type: "hook", fy, g1, z2, g2: z2 + BA / 2, edge: z2 + BA + (e.lip - SB), ret: e.ret, lip: e.lip, lipOut: e.lipOut };
+  }
+  // grooves centres, face ranges
+  function layout(p) {
+    const C = consts(p.bend), n = p.faces.length;
+    const G = [0];
+    p.faces.forEach(w => G.push(G[G.length - 1] + w - 2 * C.M));
+    const base = Math.min(p.base || 0, n - 1), sh = -(G[base] + G[base + 1]) / 2;
+    return { C, n, G: G.map(g => g + sh) };
+  }
+  function flat(p) {
+    const { C, n, G } = layout(p), { BA, SB, M } = C, h = p.H / 2;
+    const kC = p.bend.relief, kB = 0.1 / SQ;
+    // an edge can be switched per face (faceTop / faceBot hold a type or nothing = follow the part)
+    const per = (e, list, i) => edgeGeo(edgeOf({ ...e, type: (list && list[i]) || e.type }, p.bend), h, C);
+    const Ts = p.faces.map((_, i) => per(p.top, p.faceTop, i)), Bs = p.faces.map((_, i) => per(p.bot, p.faceBot, i));
+    const T = Ts[0], B = Bs[0], Tn = Ts[n - 1], Bn = Bs[n - 1];
+    const cut = [], grv = [];
+    const L = p.left || { type: "none" }, R = p.right || { type: "none" };
+    // corner pieces from edge tip toward return, in flat coords; dx=-1 left, +1 right
+    // end lip: the side return (or flange) folds once more, inward, by end.lip
+    const endLip = (end, g, dx) => {
+      if (!(end.lip > 0) || end.type === "none") return null;
+      const g2 = g + dx * (BA + end.len - 2 * SB);
+      return { g2, xs: g2 + dx * BA / 2, xe: g + dx * (1.5 * BA + end.len + end.lip - 3 * SB) };
+    };
+    function endCorner(dx, end, S, sy, g, e) {
+      const Y = v => sy * v, fy = S.fy, el = endLip(end, g, dx);
+      if (el) { // lip stays clear of the top/bottom hook or return it would hit
+        if (end.type === "return") {
+          if (S.type === "hook") { const ly = fy - S.lip; return [[e, Y(S.edge)], [e, Y(fy)], [el.xs, Y(fy)], [el.xs, Y(ly)], [el.xe, Y(ly)]]; }
+          if (S.type === "flange") {
+            const run = end.len - SB, fxp = g - dx * BA / 2, fb = g + dx * BA / 2, xr = g + dx * (BA / 2 + end.len - SB);
+            const ly = fy - kB - Math.abs(el.xs - fb);
+            return [[xr, Y(S.edge)], [xr, Y(fy + BA + kB + run)], [fb, Y(fy + BA + kB)], [fxp, Y(fy + BA)], [e, Y(fy + BA)],
+                    [e, Y(fy)], [fxp, Y(fy)], [fb, Y(fy - kB)], [el.xs, Y(ly)], [el.xe, Y(ly)]];
+          }
+          return [[e, Y(h)], [el.xe, Y(h)]];
+        }
+        const xs0 = g - dx * BA / 2;
+        if (S.type === "none") return [[el.xe, Y(h)]];
+        const ly = S.type === "hook" ? fy - S.lip : fy - 3;
+        return [[xs0, Y(S.edge)], [xs0, Y(h)], [el.xs, Y(h)], [el.xs, Y(ly)], [el.xe, Y(ly)]];
+      }
+      if (end.type === "return") {
+        const xr = g + dx * (BA / 2 + end.len - SB);
+        if (S.type === "hook") return [[e, Y(S.edge)], [e, Y(fy)], [xr, Y(fy)]];
+        if (S.type === "flange") {
+          const run = end.len - SB, fxp = g - dx * BA / 2, fb = g + dx * BA / 2;
+          return [[xr, Y(S.edge)], [xr, Y(fy + BA + kB + run)], [fb, Y(fy + BA + kB)], [fxp, Y(fy + BA)], [e, Y(fy + BA)],
+                  [e, Y(fy)], [fxp, Y(fy)], [fb, Y(fy - kB)], [xr, Y(fy - kB - run)]];
+        }
+        return [[e, Y(h)], [xr, Y(h)]];
+      }
+      if (end.type === "flange") {
+        const xs = g - dx * BA / 2, xf = g + dx * (BA / 2 + end.len - SB);
+        if (S.type === "none") return [[xf, Y(h)]];
+        return [[xs, Y(S.edge)], [xs, Y(h)], [xf, Y(h)]];
+      }
+      return [[e, Y(S.edge)]];
+    }
+    function hookStart(dx, end, g, e) { return end.type === "flange" ? g - dx * BA / 2 : e; }
+    // one side of a corner relief, listed from the edge tip toward the fold (s = -1 left of the fold, +1 right)
+    function half(c, S, sy, s) {
+      const Y = v => sy * v, k = kC, fy = S.fy, x = v => c + s * v;
+      if (S.type === "hook") {
+        const d = BA / 2 + k + (S.ret - 1.6);
+        return [[x(d + .5), Y(S.edge)], [x(d + .5), Y(S.z2 - .5)], [x(d), Y(S.z2 - .5)], [x(d), Y(S.z2 + .6)], [x(BA / 2 + k), Y(fy + BA)], [x(BA / 2), Y(fy)]];
+      }
+      if (S.type === "flange") { const dd = BA / 2 + k + (S.edge - fy - BA); return [[x(dd), Y(S.edge)], [x(BA / 2 + k), Y(fy + BA)], [x(BA / 2), Y(fy)]]; }
+      return [];
+    }
+    function cornerPts(c, SL, SR, sy) { // left -> right
+      if (SL.type === "none" && SR.type === "none") return [];
+      return [...half(c, SL, sy, -1), [c - BA / 2, sy * h], [c + BA / 2, sy * h], ...half(c, SR, sy, 1).reverse()];
+    }
+    const eL = L.type === "none" ? G[0] : G[0] - M, eR = R.type === "none" ? G[n] : G[n] + M;
+    const gL = G[0], gR = G[n];
+    // when an end is "none" the face outer edge sits where the groove would be +-M
+    const xL = L.type === "none" ? G[0] - M : eL, xR = R.type === "none" ? G[n] + M : eR;
+    const P = [];
+    P.push(...endCorner(-1, L, B, -1, gL, xL), ...endCorner(-1, L, T, 1, gL, xL).reverse());
+    for (let i = 1; i < n; i++) P.push(...cornerPts(G[i], Ts[i - 1], Ts[i], 1));
+    P.push(...endCorner(1, R, Tn, 1, gR, xR), ...endCorner(1, R, Bn, -1, gR, xR).reverse());
+    for (let i = n - 1; i > 0; i--) P.push(...cornerPts(G[i], Bs[i - 1], Bs[i], -1).reverse());
+    const Q = P.filter((a, i) => { const b = P[(i + P.length - 1) % P.length]; return Math.abs(a[0] - b[0]) > 1e-9 || Math.abs(a[1] - b[1]) > 1e-9; });
+    Q.forEach((a, i) => cut.push([a, Q[(i + 1) % Q.length]]));
+    // end grooves
+    for (const [end, g, ET, EB, dx] of [[L, gL, T, B, -1], [R, gR, Tn, Bn, 1]]) {
+      const el = endLip(end, g, dx);
+      if (el) {
+        const fb = g + dx * BA / 2;
+        const lim2 = S => end.type === "flange" ? h : S.type === "hook" ? S.fy : S.type === "flange" ? S.fy - kB - Math.abs(el.g2 - fb) : h;
+        grv.push([[el.g2, -lim2(EB)], [el.g2, lim2(ET)]]);
+      }
+      if (end.type === "flange") grv.push([[g, -h], [g, h]]);
+      if (end.type === "return") {
+        const lim = S => S.type === "hook" ? S.fy : S.type === "flange" ? S.fy - kB / 2 : h;
+        grv.push([[g, -lim(EB)], [g, lim(ET)]]);
+        for (const [S, sy] of [[ET, 1], [EB, -1]]) if (S.type === "flange") grv.push([[g, sy * (S.fy + BA + kB / 2)], [g, sy * S.edge]]);
+      }
+    }
+    for (let i = 1; i < n; i++) grv.push([[G[i], -h], [G[i], h]]);
+    // edge grooves, one run per face, stopping short of each corner relief
+    const x0s = hookStart(-1, L, gL, xL), x1s = hookStart(1, R, gR, xR);
+    for (const [list, sy] of [[Ts, 1], [Bs, -1]]) list.forEach((S, i) => {
+      if (S.type === "none") return;
+      const d = BA / 2 + kC + (S.ret - 1.6);
+      for (const key of S.type === "hook" ? ["g1", "g2"] : ["g1"]) {
+        const gap = key === "g1" ? BA / 2 + kC / 2 : d + .5;
+        grv.push([[i === 0 ? x0s : G[i] + gap, sy * S[key]], [i === n - 1 ? x1s : G[i + 1] - gap, sy * S[key]]]);
+      }
+    });
+    const map = slopeMap(p, h, C, xL, xR), yg = h - SB + BA / 2;
+    // a line crossing the top fold is split there, so its two parts follow the face and the slope exactly
+    const mapSegs = segs => map.id ? segs : segs.flatMap(([a, b]) => {
+      if ((a[1] - yg) * (b[1] - yg) >= 0) return [[map(a), map(b)]];
+      const t = (yg - a[1]) / (b[1] - a[1]), m = [a[0] + (b[0] - a[0]) * t, yg];
+      return [[map(a), map(m)], [map(m), map(b)]];
+    });
+    return { cut: mapSegs(cut), grv: mapSegs(grv), map, G, T, B, Ts, Bs, C, h, xL, xR, lipL: endLip(L, gL, -1), lipR: endLip(R, gR, 1) };
+  }
+  /* sloped top: H is the left height, H2 the right one; the bottom stays level and the sides stay vertical.
+     Below the middle nothing moves; the face's upper half is sheared up; everything past the top fold
+     is laid along the slope (perpendicular depths kept, end cuts square to the slope) so it folds true. */
+  function slopeMap(p, h, C, x0, x1) {
+    const id = v => v; id.id = true;
+    if (!(p.H2 > 0) || Math.abs(p.H2 - p.H) < 1e-9 || x1 <= x0) return id;
+    const k = (p.H2 - p.H) / (x1 - x0), c = 1 / Math.hypot(1, k), sn = k * c, yg = h - C.SB + C.BA / 2;
+    const s = x => k * (Math.min(x1, Math.max(x0, x)) - x0), su = x => k * (x - x0);
+    return ([x, y]) => {
+      if (y <= 0) return [x, y];
+      if (y < yg - 1e-9) return [x, y + s(x)];
+      const v = y - yg; return [x - v * sn, yg + su(x) + v * c];
+    };
+  }
+  function bbox(segs) {
+    let a = [1e9, 1e9, -1e9, -1e9];
+    for (const s of segs) for (const [x, y] of s) a = [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)];
+    return a;
+  }
+  function dxf(f) {
+    const L = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
+      "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", "2"];
+    for (const [nm, col] of [["CUT", 1], ["GROOVE", 5]]) L.push("0", "LAYER", "2", nm, "70", "0", "62", String(col), "6", "CONTINUOUS");
+    L.push("0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES");
+    const f6 = v => (Math.round(v * 1e6) / 1e6).toString();
+    for (const [lay, segs] of [["CUT", f.cut], ["GROOVE", f.grv]])
+      for (const [a, b] of segs) L.push("0", "LINE", "8", lay, "10", f6(a[0]), "20", f6(a[1]), "30", "0", "11", f6(b[0]), "21", f6(b[1]), "31", "0");
+    L.push("0", "ENDSEC", "0", "EOF");
+    return L.join("\r\n") + "\r\n";
+  }
+  return { consts, edgeOf, edgeGeo, layout, flat, bbox, dxf };
+})();
+if (typeof module !== "undefined") module.exports = Core;
+</script>
+<script>{
+const $ = s => document.querySelector(s);
+const DEF_BEND = { t: 1, r: 0.1, k: 0.5, female: 4, relief: Math.SQRT1_2, th: 4 };
+const hook = m => ({ type: "hook", ret: 25, lip: 25, male: m, lipOut: false });
+const ret = () => ({ type: "return", len: 25 });
+const PRESETS = {
+  Cassette: () => ({ H: 640, faces: [1940], corners: [], top: hook(true), bot: hook(false), left: ret(), right: ret() }),
+  "L corner": () => ({ H: 640, faces: [680, 750], corners: [{ angle: 90, dir: "back" }], top: hook(true), bot: hook(false), left: ret(), right: ret() }),
+  "U wrap": () => ({ H: 640, faces: [310, 190, 310], base: 1, corners: [{ angle: 90, dir: "back" }, { angle: 90, dir: "back" }], top: hook(true), bot: hook(false), left: ret(), right: ret() }),
+  Tray: () => ({ H: 155, faces: [1940], corners: [], top: { type: "flange", ret: 300, lip: 25, male: true }, bot: hook(false), left: ret(), right: ret() }),
+};
+let batch = [], cur = 0, hist = [], fut = [], space = "part";
+function fresh(name) { const p = PRESETS[name](); return { v: 2, name: "A1", qty: 1, base: 0, ...p, bend: { ...DEF_BEND } }; }
+function migrate(p) { if (!p.v) { for (const k of ["top", "bot"]) if (p[k]) p[k].lipOut = false; p.v = 2; } p.corners ??= []; p.bend = { ...DEF_BEND, ...p.bend }; return p; }
+try { const s = JSON.parse(localStorage.getItem("ss-batch")); if (s && s.batch && s.batch.length) { batch = s.batch; cur = Math.min(s.cur || 0, batch.length - 1); } } catch (e) { }
+if (!batch.length) { let p = null; try { p = JSON.parse(localStorage.getItem("ss-part")); } catch (e) { } batch = [p && p.faces ? p : fresh("Cassette")]; }
+batch.forEach(migrate);
+let part = batch[cur];
+const snapshot = () => JSON.stringify({ batch, cur });
+function restore(s) { const o = JSON.parse(s); batch = o.batch; cur = o.cur; part = batch[cur]; }
+function selectPart(i, fit) { cur = Math.max(0, Math.min(batch.length - 1, i)); part = batch[cur]; closePopSilently(); save(); renderUI(); renderBatch(); rebuild(fit); }
+
+/* ---------- 3D ---------- */
+const view = $("#view");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(35, 1, 1, 50000);
+const ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(1, 2, 3); scene.add(sun);
+const MAT = { face: new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: .35, roughness: .45, side: THREE.DoubleSide }),
+  side: new THREE.MeshStandardMaterial({ color: 0x59606b, roughness: .8 }), line: new THREE.LineBasicMaterial({ color: 0x1b2330 }) };
+let model = null, hinges = [], tFold = 1, tGoal = 1;
+
+function build(p, mats) {
+  const f = Core.flat(p), { G, T, B, C, h, xL, xR } = f, { BA, SB } = C, n = p.faces.length, th = p.bend.th;
+  const k = p.bend.relief, kB = 0.1 / Math.SQRT2, L = p.left, R = p.right, hs = [];
+  const root = new THREE.Group();
+  const MP = f.map; // sloped top: flat coordinates are bent onto the slope here, as in the DXF
+  function panel(g, poly0, tag) {
+    const poly = poly0.map(MP);
+    const s = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false }); geo.translate(0, 0, -th);
+    const m = new THREE.Mesh(geo, [mats.face, mats.side]); m.userData.tag = tag; m.userData.poly = poly; m.userData.grp = g; g.add(m);
+    g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), mats.line));
+  }
+  // sharp-corner model: hinge sits on the outer corner (groove + M) and every panel carries its full outer length
+  function hinge(parent, px, py, axis, far, ang, dir) {
+    const P = MP([px, py]), Q = MP(axis === "x" ? [px + 1, py] : [px, py + 1]);
+    const t = new THREE.Vector2(Q[0] - P[0], Q[1] - P[1]).normalize();
+    const base = axis === "x" ? new THREE.Vector2(0, far) : new THREE.Vector2(far, 0);
+    const N = base.clone().sub(t.clone().multiplyScalar(base.dot(t))).normalize();
+    const node = new THREE.Group(); node.position.set(P[0] + C.M * N.x, P[1] + C.M * N.y, 0); parent.add(node);
+    const inner = new THREE.Group(); inner.position.set(-P[0] + C.M * N.x, -P[1] + C.M * N.y, 0); node.add(inner); inner.userData.parent = parent;
+    const cz = t.x * N.y - t.y * N.x, sgn = -Math.sign(cz) * (dir === "front" ? -1 : 1);
+    hs.push({ node, axis: new THREE.Vector3(t.x, t.y, 0), a: sgn * ang * Math.PI / 180 });
+    return inner;
+  }
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const grow = (poly, ax, at, d) => poly.map(v => { const w = v.slice(); if (near(v[ax], at)) w[ax] += d; return w; });
+  const faceX = i => [i === 0 ? (L.type === "none" ? xL : G[0]) : G[i], i === n - 1 ? (R.type === "none" ? xR : G[n]) : G[i + 1]];
+  function edgeChain(g, i, S, sy) {
+    if (S.type === "none") return;
+    const [x0, x1] = faceX(i), Y = v => sy * v;
+    // x limits of each strip at its inner and outer line
+    const lim = (side, at) => {
+      const isEnd = side < 0 ? i === 0 : i === n - 1, end = side < 0 ? L : R;
+      const c = side < 0 ? G[i] : G[i + 1];
+      if (isEnd) { if (end.type === "flange") return c - side * BA / 2; return side < 0 ? (end.type === "none" ? xL : G[0] - C.M) : (end.type === "none" ? xR : G[n] + C.M); }
+      const d = BA / 2 + k + (S.ret - 1.6), dd = BA / 2 + k + (S.edge - S.fy - BA);
+      const off = { g1: BA / 2 + k, g2: S.type === "hook" ? d : dd, lip: d + .5 }[at];
+      return c - side * off;
+    };
+    const top1 = S.type === "hook" ? S.g2 : S.edge;
+    const r = hinge(g, 0, Y(S.g1), "x", sy, 90, "back");
+    const ek = sy > 0 ? "top" : "bot", en = sy > 0 ? "Top" : "Bottom";
+    const ov = `${ek === "top" ? "faceTop" : "faceBot"}.${i}`;
+    const baseType = (p[ek === "top" ? "faceTop" : "faceBot"] || [])[i] || p[ek].type, lipPath = baseType === "flange" ? ek + ".rlip" : ek + ".lip";
+    const etag = { key: `${ek}.ret.${i}`, title: `${en} ${S.type === "hook" ? "hook" : "return"}${n > 1 ? " · face " + (i + 1) : ""}`, f: [["Depth", ek + ".ret"], ["Lip", lipPath]], rm: ov };
+    let rp = grow([[lim(-1, "g1"), Y(S.g1)], [lim(1, "g1"), Y(S.g1)], [lim(1, "g2"), Y(top1)], [lim(-1, "g2"), Y(top1)]], 1, Y(S.g1), -C.M * sy);
+    if (S.type === "hook") rp = grow(rp, 1, Y(S.g2), C.M * sy);
+    panel(r, rp, etag);
+    if (S.type === "hook") {
+      const lp = hinge(r, 0, Y(S.g2), "x", sy, 90, S.lipOut ? "front" : "back");
+      panel(lp, grow([[lim(-1, "lip"), Y(S.g2)], [lim(1, "lip"), Y(S.g2)], [lim(1, "lip"), Y(S.edge)], [lim(-1, "lip"), Y(S.edge)]], 1, Y(S.g2), -C.M * sy),
+        { key: `${ek}.lip.${i}`, title: `${en} lip${n > 1 ? " · face " + (i + 1) : ""}`, f: [["Lip", lipPath], ["Depth", ek + ".ret"]], rm: ov });
+    }
+    if (S.type === "flange") for (const [end, side, isEnd] of [[L, -1, i === 0], [R, 1, i === n - 1]]) {
+      if (!isEnd || end.type !== "return") continue;
+      const gg = side < 0 ? G[0] : G[n], xr = gg + side * (BA / 2 + end.len - SB), run = end.len - SB;
+      const sr = hinge(r, gg, 0, "y", side, 90, "back");
+      const nk = side < 0 ? "left" : "right";
+      panel(sr, grow([[gg, Y(S.fy + BA + kB)], [xr, Y(S.fy + BA + kB + run)], [xr, Y(S.edge)], [gg, Y(S.edge)]], 0, gg, -side * C.M),
+        { key: `${nk}.tray.${ek}`, title: `${side < 0 ? "Left" : "Right"} return`, f: [["Length", nk + ".len"], ["Depth", ek + ".ret"]] });
+    }
+  }
+  function ends(g, i) {
+    for (const [end, side, isEnd] of [[L, -1, i === 0], [R, 1, i === n - 1]]) {
+      if (!isEnd || end.type === "none") continue;
+      const gg = side < 0 ? G[0] : G[n], s = hinge(g, gg, 0, "y", side, 90, "back"), nk = side < 0 ? "left" : "right";
+      const LR = side < 0 ? "Left" : "Right", el = side < 0 ? f.lipL : f.lipR;
+      const ntag = { key: `${nk}.end`, title: `${LR} ${end.type}`, f: [["Length", nk + ".len"], ["Lip", nk + ".lip"], ["Height", "H"]] };
+      const ST = f.Ts[i], SBt = f.Bs[i], fb = gg + side * BA / 2;
+      const lipPanel = (parent, lyB, lyT) => {
+        const lp = hinge(parent, el.g2, 0, "y", side, 90, "back");
+        panel(lp, grow([[el.g2, -lyB], [el.xe, -lyB], [el.xe, lyT], [el.g2, lyT]], 0, el.g2, -side * C.M),
+          { key: `${nk}.lip`, title: `${LR} lip`, f: [["Lip", nk + ".lip"], ["Length", nk + ".len"]] });
+      };
+      if (end.type === "flange") {
+        const xf = el ? el.g2 : gg + side * (BA / 2 + end.len - SB);
+        let poly = grow([[gg, -h], [xf, -h], [xf, h], [gg, h]], 0, gg, -side * C.M); if (el) poly = grow(poly, 0, el.g2, side * C.M);
+        panel(s, poly, ntag);
+        if (el) { const ly = S => S.type === "hook" ? S.fy - S.lip : S.type === "flange" ? S.fy - 3 : h; lipPanel(s, ly(SBt), ly(ST)); }
+        continue;
+      }
+      const xr = el ? el.g2 : gg + side * (BA / 2 + end.len - SB), run = Math.abs(xr - fb);
+      const yy = (S, sy) => S.type === "hook" ? [sy * S.fy, sy * S.fy] : S.type === "flange" ? [sy * S.fy, sy * (S.fy - kB - run)] : [sy * h, sy * h];
+      const [bg, bx] = yy(SBt, -1), [tg, tx] = yy(ST, 1);
+      let poly = grow([[gg, bg], [xr, bx], [xr, tx], [gg, tg]], 0, gg, -side * C.M); if (el) poly = grow(poly, 0, el.g2, side * C.M);
+      panel(s, poly, ntag);
+      if (el) { const ly = S => S.type === "hook" ? S.fy - S.lip : S.type === "flange" ? S.fy - kB - Math.abs(el.xs - fb) : h; lipPanel(s, ly(SBt), ly(ST)); }
+    }
+  }
+  function face(g, i) {
+    const [x0, x1] = faceX(i), cf = [];
+    if (i < n - 1) cf.push([`Corner ${i + 1}–${i + 2} °`, `corners.${i}.angle`]);
+    const gx0 = i > 0 || L.type !== "none" ? C.M : 0, gx1 = i < n - 1 || R.type !== "none" ? C.M : 0;
+    const Ti = f.Ts[i], Bi = f.Bs[i], yb = Bi.type === "none" ? -h : -Bi.g1, yt = Ti.type === "none" ? h : Ti.g1;
+    const gyb = Bi.type !== "none" ? C.M : 0, gyt = Ti.type !== "none" ? C.M : 0;
+    panel(g, [[x0 - gx0, yb - gyb], [x1 + gx1, yb - gyb], [x1 + gx1, yt + gyt], [x0 - gx0, yt + gyt]],
+      { key: `face.${i}`, title: `Face ${i + 1}`, f: [["Width", `faces.${i}`], ["Height left", "H"], ["Height right", "H2"], ...cf], e: [["Top", `faceTop.${i}`], ["Bottom", `faceBot.${i}`]] });
+    edgeChain(g, i, Ti, 1); edgeChain(g, i, Bi, -1); ends(g, i); }
+  const b = Math.min(p.base || 0, n - 1); face(root, b);
+  let g = root; for (let i = b + 1; i < n; i++) { const c = p.corners[i - 1] || {}; g = hinge(g, G[i], 0, "y", 1, c.angle ?? 90, c.dir); face(g, i); }
+  g = root; for (let i = b - 1; i >= 0; i--) { const c = p.corners[i] || {}; g = hinge(g, G[i + 1], 0, "y", -1, c.angle ?? 90, c.dir); face(g, i); }
+  return { root, hs, flat: f };
+}
+function pose(hs, t) { for (const h of hs) h.node.quaternion.setFromAxisAngle(h.axis, h.a * t); }
+
+let lastSize = 0;
+let asm = { on: false, rows: 2, cols: 2, jx: 10, jy: 10 };
+try { asm = { ...asm, ...JSON.parse(localStorage.getItem("ss-asm")) }; } catch (e) { }
+const MAT_CLASH = new THREE.MeshStandardMaterial({ color: 0xe0242b, roughness: .5, side: THREE.DoubleSide });
+let clashes = new Set();
+function rebuild(fit) {
+  if (model) { scene.remove(model.root); model.root.traverse(o => o.geometry && o.geometry.dispose()); }
+  try {
+    if (space === "batch") model = buildBatch();
+    else if (!asm.on) { model = build(part, MAT); addMiters(model); }
+    else {
+      const one = build(part, MAT); addMiters(one); pose(one.hs, 1);
+      const bw = new THREE.Box3().setFromObject(one.root, true).getSize(new THREE.Vector3()).x;
+      const root = new THREE.Group(), hs = [];
+      const x0 = -((asm.cols - 1) * (bw + asm.jx)) / 2;
+      for (let r = 0; r < asm.rows; r++) for (let c = 0; c < asm.cols; c++) {
+        const b = r || c ? build(part, MAT) : one;
+        b.root.position.set(x0 + c * (bw + asm.jx), r * (Math.max(part.H, part.H2 || 0) + asm.jy), 0);
+        b.root.traverse(o => { if (o.isMesh) o.userData.inst = r * asm.cols + c; });
+        root.add(b.root); hs.push(...b.hs);
+      }
+      model = { root, hs, flat: one.flat };
+    }
+  } catch (e) { console.error(e); return; }
+  scene.add(model.root);
+  if (asm.on) { tFold = tGoal = 1; }
+  pose(model.hs, tFold); checkClash();
+  const size = space === "batch" ? model.span : Math.max(...part.faces.reduce((a, w) => [a[0] + w], [0]), part.H) * (asm.on ? Math.max(asm.rows, asm.cols) : 1);
+  if (fit || Math.abs(size - lastSize) / Math.max(size, 1) > .3) fitCam(); lastSize = size;
+  drawFlat(model.flat); readout(); paintSel();
+}
+/* instances touching is fine; overlapping by more than 0.05 mm is a clash */
+function checkClash() {
+  clashes = new Set(); const pairs = new Set();
+  if (asm.on) {
+    model.root.updateMatrixWorld(true);
+    const boxes = [];
+    model.root.traverse(o => {
+      if (!o.isMesh || o.userData.inst == null) return;
+      o.geometry.computeBoundingBox();
+      const b = new THREE.Box3().setFromObject(o, true).expandByScalar(-0.05);
+      boxes.push([o, b]);
+    });
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++)
+      if (boxes[i][0].userData.inst !== boxes[j][0].userData.inst && boxes[i][1].intersectsBox(boxes[j][1])) { clashes.add(boxes[i][0]); clashes.add(boxes[j][0]); pairs.add([boxes[i][0].userData.tag.title, boxes[j][0].userData.tag.title].sort().join(" × ")); }
+  }
+  const st = $("#fit-status");
+  if (st) { st.hidden = !asm.on; st.textContent = clashes.size ? `${clashes.size} panels clash` : "Fits"; st.classList.toggle("bad", clashes.size > 0); st.title = [...pairs].join("\n"); }
+  const cl = $("#clash-list"); if (cl) cl.innerHTML = [...pairs].map(p => `<li>${p}</li>`).join("");
+}
+function fitCam() {
+  const flatMode = tGoal < .5;
+  pose(model.hs, tGoal); const bb = new THREE.Box3().setFromObject(model.root, true); pose(model.hs, tFold);
+  const c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2;
+  ctl.target.copy(c); cam.position.copy(c).add((flatMode ? new THREE.Vector3(.08, .12, 1) : new THREE.Vector3(.55, .4, 1)).normalize().multiplyScalar(r / Math.tan(cam.fov * Math.PI / 360) * 1.15));
+  cam.near = r / 50; cam.far = r * 50; cam.updateProjectionMatrix();
+}
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+(function loop() {
+  requestAnimationFrame(loop);
+  if (model && Math.abs(tFold - tGoal) > 1e-3) { tFold += (tGoal - tFold) * .12; if (Math.abs(tFold - tGoal) < 2e-3) tFold = tGoal; pose(model.hs, tFold); $("#fold").value = tFold; }
+  ctl.update(); renderer.render(scene, cam); placeLabels();
+})();
+
+
+/* ---------- pick & edit (click a panel) ---------- */
+const MAT_SEL = new THREE.MeshStandardMaterial({ color: 0xff7a45, metalness: .2, roughness: .5, side: THREE.DoubleSide });
+const ray = new THREE.Raycaster(), pop = $("#pop");
+let selKey = null, downAt = null;
+const getPath = p => p.split(".").reduce((o, k) => o == null ? o : o[k], part);
+function paintSel() {
+  model.root.traverse(o => { if (o.isMesh && o.userData.tag) {
+    const mine = o.userData.pidx == null || o.userData.pidx === cur;
+    o.material = [clashes.has(o) ? MAT_CLASH : mine && o.userData.tag.key === selKey ? MAT_SEL : space === "batch" && mine ? MAT_CUR : MAT.face, MAT.side]; } });
+}
+function openPop(tag, x, y) {
+  selKey = tag.key; paintSel();
+  pop.innerHTML = `<div class="ph">${tag.title}<button class="ic" id="pclose" aria-label="Close">×</button></div>` +
+    tag.f.map(([l, p]) => `<label>${l}<input type="number" step="any" data-pp="${p}" value="${getPath(p) ?? (p === "H2" ? part.H : "")}"></label>`).join("") +
+    (tag.e || []).map(([l, p]) => `<div class="pe"><span>${l}</span>${ovSeg(p)}</div>`).join("") +
+    (tag.rm ? `<button class="add prm" data-rm-edge="${tag.rm}">Remove from this face</button>` : "");
+  pop.hidden = false;
+  const W = view.clientWidth, H = view.clientHeight, pw = pop.offsetWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(W - pw - 8, x + 14)) + "px"; pop.style.top = Math.max(8, Math.min(H - ph - 8, y + 14)) + "px";
+  const first = pop.querySelector("input"); first.focus(); first.select();
+  document.querySelectorAll("#ctl input").forEach(el => el.classList.toggle("hit", tag.f.some(([, p]) => p === el.dataset.p)));
+}
+function closePopSilently() { pop.hidden = true; selKey = null; }
+function closePop() { pop.hidden = true; selKey = null; if (model) paintSel(); document.querySelectorAll("#ctl .hit").forEach(el => el.classList.remove("hit")); }
+function applyPop(el) {
+  const isLip = /\.(lip|rlip)$/.test(el.dataset.pp), v = parseFloat(el.value);
+  if (!isFinite(v) || v < 0 || (v === 0 && !isLip)) { el.value = getPath(el.dataset.pp) ?? ""; return; }
+  if (v === getPath(el.dataset.pp)) return;
+  setPath(el.dataset.pp, v); renderUI(); commit(); paintSel();
+  document.querySelectorAll("#ctl input").forEach(c => c.classList.toggle("hit", [...pop.querySelectorAll("input")].some(i => i.dataset.pp === c.dataset.p)));
+}
+pop.addEventListener("change", e => e.target.dataset.pp && applyPop(e.target));
+pop.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.dataset.pp) { applyPop(e.target); e.target.select(); }
+  if (e.key === "Escape") closePop();
+  e.stopPropagation();
+});
+pop.addEventListener("click", e => {
+  if (e.target.closest("#pclose")) return closePop();
+  const ob = e.target.closest("[data-ov]");
+  if (ob) { setOverride(ob.dataset.ov, ob.dataset.v); pop.querySelectorAll(`[data-ov="${ob.dataset.ov}"]`).forEach(b => b.classList.toggle("on", b === ob)); return; }
+  const rb = e.target.closest("[data-rm-edge]");
+  if (rb) { setOverride(rb.dataset.rmEdge, "none"); closePop(); }
+});
+/* per-face edge: "part" follows the part's edge setting */
+const EDGE_OPTS = [["part", "Part"], ["none", "None"], ["hook", "Hook"], ["flange", "Return"]];
+function ovSeg(path) { const v = getPath(path) || "part"; return `<div class="seg">${EDGE_OPTS.map(([k, l]) => `<button data-ov="${path}" data-v="${k}" class="${k === v ? "on" : ""}">${l}</button>`).join("")}</div>`; }
+function setOverride(path, v) {
+  const [key, i] = path.split("."), n = part.faces.length;
+  const arr = Array.from({ length: n }, (_, j) => (part[key] && part[key][j]) || null);
+  arr[+i] = v === "part" ? null : v;
+  if (v !== "part" && v === part[key === "faceTop" ? "top" : "bot"].type) arr[+i] = null;
+  if (arr.some(Boolean)) part[key] = arr; else delete part[key];
+  renderUI(); commit();
+}
+renderer.domElement.addEventListener("pointerdown", e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5 || e.button !== 0) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), cam);
+  const hit = ray.intersectObject(model.root, true).find(h => h.object.isMesh && h.object.userData.tag);
+  if (hit && hit.object.userData.pidx != null && hit.object.userData.pidx !== cur) { cur = hit.object.userData.pidx; part = batch[cur]; save(); renderUI(); renderBatch(); renderLabels(); paintSel(); drawCurFlat(); }
+  if (hit) openPop(hit.object.userData.tag, e.clientX - r.left, e.clientY - r.top); else closePop();
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) closePop(); });
+
+
+/* ---------- corner grooves: cut edges that press into another panel when folded ---------- */
+function addMiters(m) {
+  const f = m.flat, th = part.bend.th, meshes = [];
+  m.root.traverse(o => { if (o.isMesh && o.userData.poly) meshes.push(o); });
+  const saved = m.hs.map(h => h.node.quaternion.clone());
+  pose(m.hs, 1); m.root.updateMatrixWorld(true);
+  const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  const distEdge = (P, x, y) => { let d = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, ay] = P[j], [bx, by] = P[i], vx = bx - ax, vy = by - ay, L = vx * vx + vy * vy || 1; const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L)); d = Math.min(d, Math.hypot(x - ax - t * vx, y - ay - t * vy)); } return d; };
+  const adjacent = (a, b) => a.userData.grp === b.userData.grp || a.userData.grp.userData.parent === b.userData.grp || b.userData.grp.userData.parent === a.userData.grp;
+  let area = 0; f.cut.forEach(([a, b]) => area += a[0] * b[1] - b[0] * a[1]);
+  const sgn = area > 0 ? 1 : -1, v = new THREE.Vector3(), w = new THREE.Vector3(), mit = [], tol = 0.25;
+  for (const seg of f.cut) {
+    const [a, b] = seg, dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 2) continue;
+    const nx = -dy / L * sgn, ny = dx / L * sgn; let hit = 0;
+    for (let k = 1; k <= 7 && !hit; k++) {
+      const t = k / 8, x = a[0] + dx * t + nx * .5, y = a[1] + dy * t + ny * .5;
+      const own = meshes.find(o => inPoly(o.userData.poly, x, y)); if (!own) continue;
+      for (const z of [-.5, -th / 2, -th + .5]) {
+        own.localToWorld(v.set(x, y, z));
+        for (const o of meshes) {
+          if (o === own || adjacent(o, own)) continue;
+          o.worldToLocal(w.copy(v));
+          if (w.z < -tol && w.z > -th + tol && inPoly(o.userData.poly, w.x, w.y) && distEdge(o.userData.poly, w.x, w.y) > tol) { hit = 1; break; }
+        }
+        if (hit) break;
+      }
+    }
+    if (hit) mit.push(seg);
+  }
+  m.hs.forEach((h, i) => h.node.quaternion.copy(saved[i])); m.root.updateMatrixWorld(true);
+  f.mit = mit;
+}
+let layers = { cut: true, groove: true, corner: true };
+try { layers = { ...layers, ...JSON.parse(localStorage.getItem("ss-layers")) }; } catch (e) { }
+function paintLayers() { document.querySelectorAll("#layers button").forEach(b => b.setAttribute("aria-pressed", layers[b.dataset.l] ? "true" : "false")); }
+$("#layers").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  layers[b.dataset.l] = !layers[b.dataset.l]; try { localStorage.setItem("ss-layers", JSON.stringify(layers)); } catch (er) { }
+  paintLayers(); drawFlat(model.flat);
+});
+paintLayers();
+
+/* ---------- flat SVG ---------- */
+/* flat preview: wheel zooms at the cursor, drag pans, double-click resets */
+let flatView = { key: "", home: [0, 0, 1, 1], vb: [0, 0, 1, 1] };
+{
+  const s = $("#flat"); let drag = null;
+  const toUser = (e) => { const r = s.getBoundingClientRect(), [vx, vy, vw, vh] = flatView.vb, k = Math.max(vw / r.width, vh / r.height);
+    const ox = (r.width - vw / k) / 2, oy = (r.height - vh / k) / 2; return [vx + (e.clientX - r.left - ox) * k, vy + (e.clientY - r.top - oy) * k, k]; };
+  s.addEventListener("wheel", e => { e.preventDefault(); const [ux, uy] = toUser(e), f = Math.exp(e.deltaY * .0015), v = flatView.vb;
+    flatView.vb = [ux - (ux - v[0]) * f, uy - (uy - v[1]) * f, v[2] * f, v[3] * f]; s.setAttribute("viewBox", flatView.vb.join(" ")); }, { passive: false });
+  s.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, vb: flatView.vb.slice(), k: toUser(e)[2] }; s.setPointerCapture(e.pointerId); });
+  s.addEventListener("pointermove", e => { if (!drag) return; const v = drag.vb;
+    flatView.vb = [v[0] - (e.clientX - drag.x) * drag.k, v[1] - (e.clientY - drag.y) * drag.k, v[2], v[3]]; s.setAttribute("viewBox", flatView.vb.join(" ")); });
+  s.addEventListener("pointerup", () => drag = null);
+  s.addEventListener("dblclick", () => { flatView.vb = flatView.home.slice(); s.setAttribute("viewBox", flatView.vb.join(" ")); });
+}
+
+const r1 = v => Math.round(v * 10) / 10;
+function drawFlat(f) {
+  const [x0, y0, x1, y1] = Core.bbox(f.cut), pad = Math.max(x1 - x0, y1 - y0) * .06, s = $("#flat");
+  const vb = [x0 - pad, -y1 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+  const key = vb.map(v => v.toFixed(2)).join(",");
+  if (key !== flatView.key) { flatView = { key, home: vb, vb: vb.slice() }; }
+  s.setAttribute("viewBox", flatView.vb.join(" "));
+  const ln = (segs, c, w) => segs.map(([a, b]) => `<line x1="${a[0]}" y1="${-a[1]}" x2="${b[0]}" y2="${-b[1]}" stroke="${c}" stroke-width="${w}" vector-effect="non-scaling-stroke"/>`).join("");
+  s.innerHTML = (layers.groove ? ln(f.grv, "var(--groove)", 1) : "") + (layers.cut ? ln(f.cut, "var(--cut)", 1.4) : "") +
+    (layers.corner ? ln(f.mit || [], "var(--acc)", 3) : "");
+  $("#mitcount").textContent = (f.mit || []).length;
+  $("#flatdim").textContent = `${r1(x1 - x0)} × ${r1(y1 - y0)}`;
+}
+function foldedSize() {
+  pose(model.hs, 1); const bb = new THREE.Box3().setFromObject(model.root, true); pose(model.hs, tFold);
+  return bb.getSize(new THREE.Vector3());
+}
+function readout() { $("#slabel").textContent = space === "batch" ? "Batch" : asm.on ? "Assembly" : "Folded";
+  if (space === "batch") { $("#fsize").textContent = `${batch.length} parts · ${batch.reduce((s, p) => s + (p.qty || 1), 0)} pcs`; return; } const s = foldedSize(); $("#fsize").textContent = `${r1(s.x)} × ${r1(s.y)} × ${r1(s.z)}`; }
+
+/* ---------- controls ---------- */
+const num = (v, path, step = 1) => `<input type="number" step="${step}" value="${v}" data-p="${path}">`;
+const seg = (opts, cur, path) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${path}" data-v="${v}" class="${v === cur ? "on" : ""}">${l}</button>`).join("")}</div>`;
+function edgeUI(key, label) {
+  const e = part[key];
+  return `<div class="grp"><div class="gh">${label}</div>${seg([["none", "None"], ["hook", "Hook"], ["flange", "Return"]], e.type, key + ".type")}
+  ${e.type === "none" ? "" : `<div class="row"><label>Depth${num(e.ret, key + ".ret")}</label>${e.type === "hook" ? `<label>Lip${num(e.lip, key + ".lip")}</label>` : `<label>Lip${num(e.rlip || 0, key + ".rlip")}</label>`}</div>`}
+  ${e.type === "hook" ? `<div class="row">${seg([["1", "Male"], ["0", "Female −" + part.bend.female]], e.male ? "1" : "0", key + ".male")}${seg([["0", "Lip in"], ["1", "Lip out"]], e.lipOut ? "1" : "0", key + ".lipOut")}</div>` : ""}</div>`;
+}
+function endUI(key, label) {
+  const e = part[key];
+  return `<div class="grp half"><div class="gh">${label}</div>${seg([["none", "None"], ["return", "Return"], ["flange", "Flange"]], e.type, key + ".type")}
+  ${e.type === "none" ? "" : `<div class="row"><label>Length${num(e.len, key + ".len")}</label><label>Lip${num(e.lip || 0, key + ".lip")}</label></div>`}</div>`;
+}
+function renderUI() {
+  $("#pname").value = part.name || ""; $("#qty").value = part.qty || 1;
+  const faces = part.faces.map((w, i) => `<div class="face"><span class="fi">${i + 1}</span>${num(w, "faces." + i)}
+    <button class="ic" data-act="base" data-i="${i}" title="Centre on this face" ${part.base === i ? 'aria-pressed="true"' : ""}>◎</button>
+    ${part.faces.length > 1 ? `<button class="ic" data-act="del" data-i="${i}" title="Remove face">×</button>` : ""}</div>
+    ${["faceTop", "faceBot"].map(k => part[k] && part[k][i] ? `<button class="ovr" data-ovr="${k}.${i}" title="Back to the part setting">${k === "faceTop" ? "Top" : "Bottom"}: ${{ none: "None", hook: "Hook", flange: "Return" }[part[k][i]]} ×</button>` : "").join("")}
+    ${i < part.faces.length - 1 ? `<div class="corner">${num(part.corners[i]?.angle ?? 90, "corners." + i + ".angle")}°
+      ${seg([["back", "Out"], ["front", "In"]], part.corners[i]?.dir || "back", "corners." + i + ".dir")}</div>` : ""}`).join("");
+  const an = (v, k, step = 1, min = 0) => `<input type="number" step="${step}" min="${min}" value="${v}" data-a="${k}">`;
+  const note = part.ai ? `<div class="grp ainote"><div class="gh">Read from sketch <button class="add" data-act="ok">Checked</button></div><p>${esc(part.notes || "No notes.")}</p></div>` : "";
+  $("#ctl").innerHTML = note + (asm.on && space === "asm" ? `<div class="grp asm"><div class="gh">Assembly <span id="fit-status"></span></div>
+    <div class="row"><label>Rows${an(asm.rows, "rows", 1, 1)}</label><label>Columns${an(asm.cols, "cols", 1, 1)}</label></div>
+    <div class="row"><label>Joint ↔${an(asm.jx, "jx", .5, -100)}</label><label>Joint ↕${an(asm.jy, "jy", .5, -100)}</label></div><ul id="clash-list"></ul></div>` : "") + `
+  <div class="grp"><div class="gh">Face height</div><div class="row"><label>Left${num(part.H, "H")}</label><label>Right${num(part.H2 ?? part.H, "H2")}</label></div></div>
+  <div class="grp"><div class="gh">Faces <span><button class="add" data-act="mirror" title="Mirror left ↔ right">⇋ Mirror</button> <button class="add" data-act="add">+ Face</button></span></div>${faces}</div>
+  ${edgeUI("top", "Top edge")}${edgeUI("bot", "Bottom edge")}
+  <div class="pair">${endUI("left", "Left end")}${endUI("right", "Right end")}</div>
+  <details class="grp"><summary class="gh">Material &amp; bend</summary><div class="row wrap">
+    <label>Thickness${num(part.bend.th, "bend.th", .1)}</label><label>Skin t${num(part.bend.t, "bend.t", .1)}</label>
+    <label>Radius${num(part.bend.r, "bend.r", .05)}</label><label>K${num(part.bend.k, "bend.k", .05)}</label>
+    <label>Female${num(part.bend.female, "bend.female", .5)}</label><label>Relief${num(r1(part.bend.relief * 1000) / 1000, "bend.relief", .01)}</label></div></details>`;
+}
+function mirrorPart(p) {
+  const n = p.faces.length;
+  p.faces.reverse(); p.corners = (p.corners || []).slice(0, n - 1).reverse();
+  [p.left, p.right] = [p.right, p.left];
+  for (const k of ["faceTop", "faceBot"]) if (p[k]) p[k] = Array.from({ length: n }, (_, j) => p[k][j] || null).reverse();
+  p.base = n - 1 - Math.min(p.base || 0, n - 1);
+  if (p.H2 > 0 && p.H2 !== p.H) [p.H, p.H2] = [p.H2, p.H];
+}
+function setPath(path, v) {
+  const ks = path.split("."); let o = part;
+  for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = {}; o = o[ks[i]]; }
+  o[ks[ks.length - 1]] = v;
+}
+function commit(fit) {
+  for (const p of batch) if (p.H2 != null && (!(p.H2 > 0) || Math.abs(p.H2 - p.H) < 1e-9)) delete p.H2;
+  hist.push(lastState); if (hist.length > 100) hist.shift(); fut = [];
+  lastState = snapshot(); save(); renderBatch(); rebuild(fit);
+}
+let lastState = snapshot();
+function saveAsm() { try { localStorage.setItem("ss-asm", JSON.stringify(asm)); } catch (e) { } }
+function setSpace(s) {
+  space = s; asm.on = s === "asm"; saveAsm(); try { localStorage.setItem("ss-space", s); } catch (e) { }
+  document.querySelectorAll("#space button").forEach(b => b.classList.toggle("on", b.dataset.s === s));
+  $("#view").classList.toggle("asm", s === "asm"); document.body.dataset.space = s;
+  $("#dxf").textContent = s === "batch" ? "All DXF" : "DXF"; $("#pdf").textContent = s === "batch" ? "Batch PDF" : "Drawing PDF";
+  closePopSilently(); renderUI(); rebuild(true); checkClash(); renderLabels();
+}
+$("#space").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSpace(b.dataset.s); });
+function save() { try { localStorage.setItem("ss-batch", snapshot()); } catch (e) { } }
+$("#ctl").addEventListener("change", e => {
+  const ak = e.target.dataset.a;
+  if (ak) {
+    let v = parseFloat(e.target.value); if (!isFinite(v)) return;
+    if (ak === "rows" || ak === "cols") v = Math.max(1, Math.min(8, Math.round(v)));
+    asm[ak] = v; e.target.value = v; saveAsm(); rebuild(ak === "rows" || ak === "cols"); checkClash(); return;
+  }
+  const p = e.target.dataset.p; if (!p) return;
+  const v = parseFloat(e.target.value); if (!isFinite(v)) return;
+  setPath(p, p === "bend.relief" ? v : v); commit();
+});
+$("#ctl").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.set) {
+    const p = b.dataset.set, v = b.dataset.v;
+    setPath(p, /\.(male|lipOut)$/.test(p) ? v === "1" : v);
+    const ks = p.split(".");
+    if (ks[1] === "type" && (ks[0] === "top" || ks[0] === "bot")) { const e2 = part[ks[0]]; e2.ret ??= 25; e2.lip ??= 25; if (e2.male == null) e2.male = ks[0] === "top"; }
+    if (ks[1] === "type" && (ks[0] === "left" || ks[0] === "right")) part[ks[0]].len ??= 25;
+  } else if (b.dataset.act === "add") { part.faces.push(500); part.corners.push({ angle: 90, dir: "back" }); }
+  else if (b.dataset.act === "del") { const i = +b.dataset.i; for (const k of ["faceTop", "faceBot"]) if (part[k]) { const arr = Array.from({ length: part.faces.length }, (_, j) => part[k][j] || null); arr.splice(i, 1); if (arr.some(Boolean)) part[k] = arr; else delete part[k]; } part.faces.splice(i, 1); part.corners.splice(Math.min(i, part.corners.length - 1), 1); if (part.base >= part.faces.length) part.base = part.faces.length - 1; }
+  else if (b.dataset.act === "base") part.base = +b.dataset.i;
+  else if (b.dataset.act === "mirror") mirrorPart(part);
+  else if (b.dataset.act === "ok") { delete part.ai; renderBatch(); }
+  else if (b.dataset.ovr) { setOverride(b.dataset.ovr, "part"); return; }
+  else return;
+  renderUI(); commit(b.dataset.act === "add" || b.dataset.act === "del");
+});
+$("#pname").addEventListener("change", e => { part.name = e.target.value.trim() || "Part"; commit(); });
+$("#qty").addEventListener("change", e => { part.qty = Math.max(1, parseInt(e.target.value) || 1); commit(); });
+$("#presets").innerHTML = Object.keys(PRESETS).map(k => `<button data-pre="${k}">${k}</button>`).join("");
+$("#presets").addEventListener("click", e => { const k = e.target.dataset.pre; if (!k) return; const nm = part.name, q = part.qty, bd = part.bend; part = batch[cur] = { ...fresh(k), name: nm, qty: q, bend: bd }; renderUI(); commit(true); });
+function undo(d) {
+  const from = d < 0 ? hist : fut, to = d < 0 ? fut : hist; if (!from.length) return;
+  to.push(snapshot()); restore(from.pop()); lastState = snapshot(); save(); renderUI(); renderBatch(); rebuild();
+}
+$("#undo").onclick = () => undo(-1); $("#redo").onclick = () => undo(1);
+addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { if (e.target.tagName === "INPUT") return; e.preventDefault(); undo(e.shiftKey ? 1 : -1); } });
+const setFold = v => { const ch = v !== tGoal; tGoal = v; if (ch && model) fitCam(); document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", +b.dataset.f === v)); };
+$("#mode").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setFold(+b.dataset.f); });
+$("#fold").addEventListener("input", e => { tFold = tGoal = +e.target.value; pose(model.hs, tFold); });
+$("#fit").onclick = () => fitCam();
+renderer.domElement.addEventListener("dblclick", fitCam);
+
+
+/* ---------- batch: every part of the job lined up ---------- */
+const MAT_CUR = new THREE.MeshStandardMaterial({ color: 0xd9e4f5, metalness: .3, roughness: .45, side: THREE.DoubleSide });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let labels = [];
+function buildBatch() {
+  const root = new THREE.Group(), hs = [], items = [], keep = part;
+  for (let i = 0; i < batch.length; i++) {
+    const p = batch[i]; let b;
+    part = p; try { b = build(p, MAT); if (i === cur) addMiters(b); } catch (e) { console.error(e); part = keep; continue; } part = keep;
+    pose(b.hs, 1); const fb = new THREE.Box3().setFromObject(b.root, true);
+    pose(b.hs, 0); const lb = new THREE.Box3().setFromObject(b.root, true); pose(b.hs, tFold);
+    const box = fb.clone().union(lb);
+    b.root.traverse(o => { if (o.isMesh) o.userData.pidx = i; });
+    items.push({ i, b, box, w: box.max.x - box.min.x, h: box.max.y - box.min.y });
+  }
+  const gap = 350, total = items.reduce((s, it) => s + it.w + gap, 0), rowMax = Math.max(4500, Math.sqrt(total * 1800));
+  let x = 0, y = 0, rowH = 0, rows = [[]];
+  for (const it of items) {
+    if (x > 0 && x + it.w > rowMax) { y -= rowH + gap * 1.6; x = 0; rowH = 0; rows.push([]); }
+    it.b.root.position.set(x - it.box.min.x, y - it.box.max.y, -it.box.max.z);
+    it.anchor = new THREE.Vector3(x + it.w / 2, y + 40, 0);
+    x += it.w + gap; rowH = Math.max(rowH, it.h); rows[rows.length - 1].push(it);
+    root.add(it.b.root); hs.push(...it.b.hs);
+  }
+  const bb = new THREE.Box3().setFromObject(root, true), c = bb.getCenter(new THREE.Vector3());
+  root.position.set(-c.x, -c.y, 0);
+  labels = items.map(it => ({ i: it.i, pos: it.anchor }));
+  renderLabels();
+  const curItem = items.find(it => it.i === cur);
+  return { root, hs, flat: curItem ? curItem.b.flat : build(part, MAT).flat, span: Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y) };
+}
+function renderLabels() {
+  const L = $("#labels");
+  if (space !== "batch") { L.innerHTML = ""; return; }
+  L.innerHTML = labels.map(l => { const p = batch[l.i]; return `<button data-i="${l.i}" class="${l.i === cur ? "on" : ""}">${esc(p.name)}<span>×${p.qty || 1}</span>${p.ai ? "<i>AI</i>" : ""}</button>`; }).join("");
+}
+const pv = new THREE.Vector3();
+function placeLabels() {
+  if (space !== "batch" || !model) return;
+  const els = $("#labels").children, W = view.clientWidth, H = view.clientHeight;
+  for (let k = 0; k < labels.length && k < els.length; k++) {
+    pv.copy(labels[k].pos).add(model.root.position).project(cam);
+    const el = els[k]; el.style.transform = `translate(${(pv.x + 1) / 2 * W}px,${(1 - pv.y) / 2 * H}px) translate(-50%,-100%)`;
+    el.style.visibility = pv.z < 1 ? "visible" : "hidden";
+  }
+}
+$("#labels").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { cur = +b.dataset.i; part = batch[cur]; save(); renderUI(); renderBatch(); renderLabels(); paintSel(); drawCurFlat(); } });
+function drawCurFlat() { const keep = part; const m = build(part, MAT); addMiters(m); drawFlat(m.flat); if (model) model.flat = m.flat; m.root.traverse(o => o.geometry && o.geometry.dispose()); }
+function renderBatch() {
+  const pcs = batch.reduce((s, p) => s + (p.qty || 1), 0);
+  $("#batchbox").innerHTML = `<div class="gh">Batch <span class="muted">${batch.length} part${batch.length > 1 ? "s" : ""} · ${pcs} pcs</span></div>
+  <div class="blist">${batch.map((p, i) => `<div class="bitem${i === cur ? " on" : ""}" data-i="${i}"><button class="bname" data-pick="${i}">${esc(p.name)}<span>×${p.qty || 1}</span>${p.ai ? "<i>AI</i>" : ""}</button>
+    <button class="ic" data-dup="${i}" title="Duplicate">⧉</button>${batch.length > 1 ? `<button class="ic" data-rm="${i}" title="Remove">×</button>` : ""}</div>`).join("")}</div>
+  <div class="row"><button class="add" data-new="1">+ Part</button><button class="add ai-btn" id="aiBtn" hidden title="Or paste (Ctrl+V) or drop an image">Read sketch…</button><input type="file" id="aiFile" accept="image/*" multiple hidden></div>
+  <div id="aiStatus" hidden></div>`;
+  aiReady();
+}
+$("#batchbox").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.pick != null) return selectPart(+t.dataset.pick);
+  if (t.dataset.dup != null) { const c = JSON.parse(JSON.stringify(batch[+t.dataset.dup])); c.name = nextName(c.name); batch.splice(+t.dataset.dup + 1, 0, c); cur = +t.dataset.dup + 1; part = batch[cur]; renderUI(); commit(space === "batch"); return; }
+  if (t.dataset.rm != null) { const i = +t.dataset.rm; batch.splice(i, 1); if (cur >= batch.length || cur > i) cur = Math.max(0, cur - (cur > i || cur >= batch.length ? 1 : 0)); part = batch[cur]; renderUI(); commit(true); return; }
+  if (t.dataset.new) { const p = fresh("Cassette"); p.name = nextName(batch[batch.length - 1]?.name || "A0"); batch.push(p); cur = batch.length - 1; part = p; renderUI(); commit(true); return; }
+  if (t.id === "aiBtn") { $("#aiFile").click(); return; }
+  if (t.id === "aiStop") { aiCtl?.abort(); return; }
+});
+$("#batchbox").addEventListener("change", e => { if (e.target.id === "aiFile" && e.target.files.length) { readSketch([...e.target.files]); e.target.value = ""; } });
+function nextName(n) { const m = /^(.*?)(\d+)(\D*)$/.exec(n || ""); if (!m) return (n || "P") + "2"; let k = +m[2] + 1, s;
+  do s = m[1] + k++ + m[3]; while (batch.some(p => p.name === s)); return s; }
+
+/* ---------- AI: read a customer sketch into parts ---------- */
+let sampleFn = null, aiCtl = null;
+if (window.claude && claude.use) claude.use("sample").then(async s => {
+  if (!s) return; try { const l = await s.limits(); if (l && l.images) { sampleFn = s; aiReady(); } } catch (e) { }
+}).catch(() => { });
+function aiReady() { const b = $("#aiBtn"); if (b) b.hidden = !sampleFn; }
+const AI_RULES = `You read customer hand sketches for a sign-making sheet metal shop and turn them into parts for a flat-pattern program.
+Material: 4 mm aluminium composite panel (ACM), folded with V-grooves cut from the back. Every part is a sign "cassette" or a variation of it.
+
+SHOP CONVENTIONS (learned from real jobs):
+- Numbers on the sketch are CENTIMETRES unless marked mm. Output everything in MILLIMETRES (156 -> 1560).
+- Every labelled part (A1, A2, B1 ...) is one entry. "x4", "X40", "4 יח'" = quantity. Ranges like "A4-A6" with sizes listed = separate entries.
+- Standard cassette = one flat face, a HOOK on the top and bottom edge (return 25, lip 25) and a 25 mm side RETURN at the left and right ends.
+- Standard face size 1940 wide x 640 high. Any size not written on the sketch takes the standard.
+- A single number on a part (e.g. "156") is its width; the height stays standard unless written.
+- A small arrow at an edge marks the MALE hook (male:true). The opposite hook edge is FEMALE (male:false, 4 mm shallower). If the sketch has no arrows at all, both hooks are male.
+- "קיפול גבוה" (high fold) together with "גובה X" (height X cm): the face height H = X*10 - 50. A size like "194 x 53" on a part under a high-fold note means width 1940 and H = 530 - 50 = 480.
+- A part drawn in PLAN view as an L ("פינה" = corner) with legs a and b: faces [a*10, b*10], one corner {"angle":90,"dir":"back"}. A U shape: three faces, two corners. List faces left to right as seen from the front.
+- A profile written like "18 [ 30": overall height 18 cm including the bottom hook (H = 180 - 25 = 155), and a plain top return 30 cm deep (top: {"type":"flange","ret":300}); the bottom stays a hook.
+- Left and right sides of different height with a level bottom (sloped top): "H" is the LEFT side's face height and "H2" the RIGHT side's (same rules as H). Leave H2 out when both sides are equal.
+- A side that has only ONE fold, with no side return and no hooks around it: that end is {"type":"flange","len":<depth>}; the hooks stop at that fold.
+- Faces and left/right are always as seen from the FRONT of the sign (the side people look at). In a plan (top) view, work out which side is the front before listing faces; if you cannot tell, say so in notes. Never mirror a part.
+- Colours, materials, glue or fixing notes do not change the geometry: put them in notes.
+
+OUTPUT: only JSON, no prose:
+{"parts":[{"name":"A1","qty":1,"H":640,"H2":640,"faces":[1940],"corners":[],
+  "top":{"type":"hook","ret":25,"lip":25,"male":true},
+  "bot":{"type":"hook","ret":25,"lip":25,"male":false},
+  "left":{"type":"return","len":25},"right":{"type":"return","len":25},
+  "notes":"what you read for this part, which rules you applied, anything you guessed"}],
+ "questions":["only what you truly could not decide, in short English"]}
+Edge types: top/bot "hook" | "flange" (plain return, uses ret; add "lip" only if that return ends in a lip) | "none". Ends left/right "return" | "flange" (uses len; add "lip" when the side return also has a lip folded inward) | "none".
+corners has one entry per joint between faces. When only some faces of a multi-face part have a hook or return on an edge, add "faceTop":[...] / "faceBot":[...] with one entry per face: "hook" | "flange" | "none", or null to follow the part's edge. Use the standard and say so in notes when a number is unreadable. Never skip a labelled part.`;
+function ovr(list, key, n) {
+  if (!Array.isArray(list)) return {};
+  const arr = Array.from({ length: n }, (_, j) => ["none", "hook", "flange"].includes(list[j]) ? list[j] : null);
+  return arr.some(Boolean) ? { [key]: arr } : {};
+}
+function normPart(q, i) {
+  const n = (v, d) => { v = Number(v); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : d; };
+  const edge = (e, top) => { e = e || {}; const t = ["hook", "flange", "none"].includes(e.type) ? e.type : "hook";
+    return { type: t, ret: n(e.ret, 25), lip: n(e.lip, 25), male: e.male == null ? top : !!e.male, lipOut: false, rlip: t === "flange" ? n(e.lip, 0) : 0 }; };
+  const end = e => { e = e || {}; return { type: ["return", "flange", "none"].includes(e.type) ? e.type : "return", len: n(e.len, 25), lip: n(e.lip, 0) }; };
+  const faces = (Array.isArray(q.faces) && q.faces.length ? q.faces : [1940]).map(v => n(v, 1940)).slice(0, 8);
+  const corners = faces.slice(1).map((_, k) => { const c = (q.corners || [])[k] || {}; return { angle: n(c.angle, 90), dir: c.dir === "front" ? "front" : "back" }; });
+  const H = n(q.H, 640), H2 = n(q.H2, H);
+  return migrate({ v: 2, name: String(q.name || "P" + (i + 1)).slice(0, 24), qty: Math.max(1, Math.round(n(q.qty, 1))), base: 0, H, ...(H2 !== H ? { H2 } : {}), faces, corners,
+    top: edge(q.top, true), bot: edge(q.bot, false), left: end(q.left), right: end(q.right), bend: { ...DEF_BEND }, ai: true, notes: String(q.notes || "").slice(0, 600),
+    ...ovr(q.faceTop, "faceTop", faces.length), ...ovr(q.faceBot, "faceBot", faces.length) });
+}
+async function readSketch(files) {
+  if (!sampleFn) return;
+  const st = $("#aiStatus"), btn = $("#aiBtn"); aiCtl = new AbortController();
+  st.hidden = false; st.className = ""; st.innerHTML = `<span class="spin"></span>Reading ${files.length > 1 ? files.length + " sketches" : "sketch"}… <button class="add" id="aiStop">Stop</button>`; btn.disabled = true;
+  try {
+    const res = await sampleFn.json(AI_RULES + `\n\nThe attached image${files.length > 1 ? "s are pages" : " is the sketch"} of one job. Read every part.`,
+      { images: files.slice(0, 5), modelTier: "complex", signal: aiCtl.signal, cache: false });
+    const list = (res && Array.isArray(res.parts) ? res.parts : Array.isArray(res) ? res : []).map(normPart);
+    if (!list.length) throw { code: "empty" };
+    const startLen = batch.length, only = batch.length === 1 && !batch[0].ai && JSON.stringify(batch[0]) === JSON.stringify({ ...fresh("Cassette"), name: batch[0].name });
+    if (only) batch = []; batch.push(...list); cur = only ? 0 : startLen; part = batch[cur];
+    const qs = (res.questions || []).map(String).filter(Boolean);
+    renderUI(); commit(true);
+    const st2 = $("#aiStatus"); st2.hidden = false; st2.className = "done";
+    st2.innerHTML = `Added ${list.length} part${list.length > 1 ? "s" : ""} from the sketch. Check each one marked AI.` + (qs.length ? `<ul>${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : "");
+    if (space !== "batch") setSpace("batch");
+  } catch (e) {
+    const msg = { cancelled: "Stopped.", not_granted: "Claude was not allowed for this page.", rate_limited: "Too many requests right now. Try again in a minute.",
+      image_rejected: "That image could not be read. Try a JPEG or PNG photo.", invalid_json: "The answer could not be read. Try again.", empty: "No parts found on the sketch." }[e && e.code] || "Reading failed. Try again.";
+    const st2 = $("#aiStatus"); if (st2) { st2.hidden = false; st2.className = "err"; st2.textContent = msg; }
+    if (e && (e.code === "not_granted" || e.code === "sampling_disabled")) { sampleFn = null; aiReady(); }
+  } finally { const b = $("#aiBtn"); if (b) b.disabled = false; aiCtl = null; }
+}
+/* paste a sketch image (Ctrl+V) anywhere */
+addEventListener("paste", e => {
+  const imgs = [...(e.clipboardData?.items || [])].filter(it => it.kind === "file" && it.type.startsWith("image/")).map(it => it.getAsFile()).filter(Boolean);
+  if (!imgs.length) return;
+  e.preventDefault();
+  if (!sampleFn) { toast("Sketch reading works in the Claude page"); return; }
+  if (aiCtl) { toast("Still reading the last sketch"); return; }
+  readSketch(imgs.map((f, i) => new File([f], f.name && f.name !== "image.png" ? f.name : `pasted-${i + 1}.png`, { type: f.type })));
+});
+/* drop a sketch photo or a part file anywhere */
+addEventListener("dragover", e => { e.preventDefault(); });
+addEventListener("drop", async e => {
+  e.preventDefault(); const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return;
+  const imgs = fs.filter(f => f.type.startsWith("image/")); if (imgs.length) { if (sampleFn) readSketch(imgs); else toast("Sketch reading works in the Claude page"); return; }
+  const js = fs.find(f => /\.json$/i.test(f.name)); if (js) { const dt = new DataTransfer(); dt.items.add(js); $("#open").files = dt.files; $("#open").dispatchEvent(new Event("change")); }
+});
+
+/* ---------- files ---------- */
+let dl = null; if (window.claude && claude.use) claude.use("downloads").then(n => dl = n).catch(() => { });
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 2600); }
+const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function zipMany(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const d = typeof f.data === "string" ? enc.encode(f.data) : f.data, nm = enc.encode(f.name);
+    let c = 0xFFFFFFFF; for (const b of d) c = crcT[(c ^ b) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+    const lh = new DataView(new ArrayBuffer(30)), ch = new DataView(new ArrayBuffer(46));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint32(14, c, true); lh.setUint32(18, d.length, true); lh.setUint32(22, d.length, true); lh.setUint16(26, nm.length, true);
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint32(16, c, true); ch.setUint32(20, d.length, true); ch.setUint32(24, d.length, true); ch.setUint16(28, nm.length, true); ch.setUint32(42, off, true);
+    parts.push(lh, nm, d); cen.push(ch, nm); off += 30 + nm.length + d.length;
+  }
+  const size = cen.reduce((s, x) => s + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, end]);
+}
+function zip(name, str) {
+  const d = new TextEncoder().encode(str), nm = new TextEncoder().encode(name);
+  let c = 0xFFFFFFFF; for (const b of d) c = crcT[(c ^ b) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+  const lh = new DataView(new ArrayBuffer(30)), ch = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint32(14, c, true); lh.setUint32(18, d.length, true); lh.setUint32(22, d.length, true); lh.setUint16(26, nm.length, true);
+  ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint32(16, c, true); ch.setUint32(20, d.length, true); ch.setUint32(24, d.length, true); ch.setUint16(28, nm.length, true);
+  const off = 30 + nm.length + d.length;
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nm.length, true); end.setUint32(16, off, true);
+  return new Blob([lh, nm, d, ch, nm, end]);
+}
+async function saveFile(name, data) {
+  if (dl) {
+    let n = name, d = data;
+    if (/\.dxf$/i.test(name)) { d = zip(name, data); n = name.replace(/\.dxf$/i, ".zip"); }
+    try { await dl.save({ filename: n, data: d }); toast("Saved " + n); } catch (e) { if (e && e.code !== "declined") toast("Could not save " + n); }
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const fnameOf = (p, ext) => `${(p.name || "part").replace(/[^\w.\- ]+/g, "_")}${p.qty > 1 ? "_x" + p.qty : ""}.${ext}`;
+const fname = ext => fnameOf(part, ext);
+function dxfOf(p) { const keep = part; part = p; const m = build(p, MAT); addMiters(m); part = keep; m.root.traverse(o => o.geometry && o.geometry.dispose());
+  return Core.dxf({ cut: m.flat.cut, grv: m.flat.grv.concat(m.flat.mit || []) }); }
+$("#dxf").onclick = () => {
+  if (space !== "batch") return saveFile(fname("dxf"), Core.dxf({ cut: model.flat.cut, grv: model.flat.grv.concat(model.flat.mit || []) }));
+  saveFile("batch.zip", zipMany(batch.map(p => ({ name: fnameOf(p, "dxf"), data: dxfOf(p) }))));
+};
+$("#newb").onclick = () => {
+  batch = [fresh("Cassette")]; cur = 0; part = batch[0]; closePopSilently();
+  const st = $("#aiStatus"); if (st) st.hidden = true;
+  renderUI(); commit(true); toast("New batch · Ctrl+Z brings the old one back");
+};
+$("#json").onclick = () => saveFile("batch.json", JSON.stringify({ batch }, null, 1));
+$("#open").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const o = JSON.parse(await f.text()), list = Array.isArray(o) ? o : o.batch || [o];
+    const ok = list.filter(p => p && Array.isArray(p.faces)).map(p => migrate({ ...fresh("Cassette"), ...p })); if (!ok.length) throw 0;
+    batch.push(...ok); cur = batch.length - ok.length; part = batch[cur]; renderUI(); commit(true); toast(`Added ${ok.length} part${ok.length > 1 ? "s" : ""}`); }
+  catch (err) { toast("Not a part file"); } e.target.value = "";
+};
+
+/* ---------- drawing PDF ---------- */
+$("#pdf").onclick = async () => {
+  const b = $("#pdf"); b.disabled = true; b.textContent = "Drawing…";
+  try { await saveFile(space === "batch" ? "batch.pdf" : fname("pdf"), makePDF(space === "batch" ? batch : [part])); } catch (e) { console.error(e); toast("PDF failed"); }
+  b.disabled = false; b.textContent = space === "batch" ? "Batch PDF" : "Drawing PDF";
+};
+function makePDF(list) {
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" }), keep = part;
+  list.forEach((p, i) => { part = p; try { if (i) doc.addPage("a3", "landscape"); drawPart(doc); } finally { part = keep; } });
+  return doc.output("blob");
+}
+function drawPart(doc) {
+  const PW = 420, PH = 297, mg = 10;
+  const dm = { face: new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.DoubleSide }),
+    side: new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), line: new THREE.LineBasicMaterial({ color: 0x000000 }) };
+  const m = build(part, dm); addMiters(m); pose(m.hs, 1);
+  const sc = new THREE.Scene(); sc.background = new THREE.Color(0xffffff); sc.add(m.root);
+  const bb = new THREE.Box3().setFromObject(m.root, true), sz = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
+  // layout: Front (x,y) top-left, Top (x,z) below, Right (z,y) right of front, Iso bottom-right
+  const cellW = (PW - 2 * mg - 20) / 2, cellH = (PH - 2 * mg - 40) / 2;
+  const scales = [1, 2, 2.5, 5, 10, 15, 20, 25, 50, 100];
+  const need = Math.max((sz.x + 40) / cellW, (sz.y + 40) / cellH, (sz.z + 40) / cellW, (sz.z + 40) / cellH);
+  const S = scales.find(s => s >= need) || 200, k = 1 / S;
+  const rr = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); rr.setClearColor(0xffffff, 1);
+  const snap = () => { const c = document.createElement("canvas"); c.width = rr.domElement.width; c.height = rr.domElement.height; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(rr.domElement, 0, 0); return c.toDataURL("image/jpeg", .9); };
+  function shot(dir, up, w, h) {
+    const px = 6, W = Math.round(w * k * px), H = Math.round(h * k * px);
+    rr.setSize(Math.min(W, 4096), Math.min(H, 4096));
+    const c = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 1, 1e6);
+    c.position.copy(ctr).add(dir.clone().multiplyScalar(1e5)); c.up.copy(up); c.lookAt(ctr); c.updateProjectionMatrix();
+    rr.render(sc, c); return snap();
+  }
+  const P = 30; // mm margin around each view in model units
+  const views = [
+    { t: "FRONT", dir: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0), w: sz.x, h: sz.y, x: mg + cellW / 2, y: mg + 14 + cellH / 2, dims: [["h", sz.x], ["v", sz.y]] },
+    { t: "TOP", dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1), w: sz.x, h: sz.z, x: mg + cellW / 2, y: mg + 34 + cellH * 1.5, dims: [["v", sz.z]] },
+    { t: "RIGHT", dir: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), w: sz.z, h: sz.y, x: mg + 20 + cellW * 1.5, y: mg + 14 + cellH / 2, dims: [["h", sz.z]] },
+  ];
+  doc.setLineWidth(.5); doc.rect(mg / 2, mg / 2, PW - mg, PH - mg);
+  doc.setFont("helvetica", "normal");
+  for (const v of views) {
+    const w = (v.w + P) * k, h = (v.h + P) * k;
+    doc.addImage(shot(v.dir, v.up, v.w + P, v.h + P), "JPEG", v.x - w / 2, v.y - h / 2, w, h);
+    doc.setFontSize(10); doc.text(v.t, v.x, v.y + h / 2 + 8, { align: "center" });
+    const bx0 = v.x - v.w * k / 2, bx1 = v.x + v.w * k / 2, by0 = v.y - v.h * k / 2, by1 = v.y + v.h * k / 2;
+    doc.setLineWidth(.15); doc.setFontSize(9);
+    for (const [kind, val] of v.dims) {
+      if (kind === "h") { const y = by0 - 6; doc.line(bx0, by0 - 1, bx0, y - 1.5); doc.line(bx1, by0 - 1, bx1, y - 1.5); arrowLine(doc, bx0, y, bx1, y); doc.text(String(r1(val)), (bx0 + bx1) / 2, y - 1.2, { align: "center" }); }
+      else { const x = bx0 - 6; doc.line(bx0 - 1, by0, x - 1.5, by0); doc.line(bx0 - 1, by1, x - 1.5, by1); arrowLine(doc, x, by0, x, by1); doc.text(String(r1(val)), x - 1.2, (by0 + by1) / 2, { angle: 90, align: "center" }); }
+    }
+  }
+  // iso
+  const iw = cellW - 10, ih = cellH - 44, isoDir = new THREE.Vector3(1, .8, 1).normalize(), up = new THREE.Vector3(0, 1, 0);
+  const span = sz.length() * 1.05, asp = iw / ih, wv = asp > 1 ? span * asp : span, hv = asp > 1 ? span : span / asp;
+  rr.setSize(1400, Math.round(1400 / asp));
+  const ic = new THREE.OrthographicCamera(-wv / 2, wv / 2, hv / 2, -hv / 2, 1, 1e6); ic.position.copy(ctr).add(isoDir.multiplyScalar(1e5)); ic.up.copy(up); ic.lookAt(ctr); ic.updateProjectionMatrix();
+  rr.render(sc, ic); const ix = mg + 20 + cellW, iy = mg + 34 + cellH;
+  doc.addImage(snap(), "JPEG", ix + 5, iy - 6, iw, ih);
+  doc.setFontSize(10); doc.text("ISOMETRIC", ix + 5 + iw / 2, iy + ih + 2, { align: "center" });
+  rr.dispose();
+  titleBlock(doc, `1:${S}`, "Assembled", sz);
+  // page 2: flat pattern
+  doc.addPage("a3", "landscape"); doc.setLineWidth(.5); doc.rect(mg / 2, mg / 2, PW - mg, PH - mg);
+  const f = m.flat, [x0, y0, x1, y1] = Core.bbox(f.cut), fw = x1 - x0, fh = y1 - y0;
+  const areaW = PW - 2 * mg - 30, areaH = PH - 2 * mg - 70;
+  const FS = scales.find(s => fw / s <= areaW && fh / s <= areaH) || 200, fk = 1 / FS;
+  const ox = mg + 20 + (areaW - fw * fk) / 2, oy = mg + 20 + (areaH - fh * fk) / 2;
+  const X = x => ox + (x - x0) * fk, Y = y => oy + (y1 - y) * fk;
+  doc.setLineWidth(.2); doc.setDrawColor(0, 90, 230);
+  for (const [a, b2] of f.grv.concat(f.mit || [])) doc.line(X(a[0]), Y(a[1]), X(b2[0]), Y(b2[1]));
+  doc.setDrawColor(200, 0, 0); doc.setLineWidth(.25);
+  for (const [a, b2] of f.cut) doc.line(X(a[0]), Y(a[1]), X(b2[0]), Y(b2[1]));
+  doc.setDrawColor(0); doc.setLineWidth(.15); doc.setFontSize(9);
+  const yd = Y(y0) + 8; arrowLine(doc, X(x0), yd, X(x1), yd); doc.line(X(x0), Y(y0) + 1, X(x0), yd + 1.5); doc.line(X(x1), Y(y0) + 1, X(x1), yd + 1.5);
+  doc.text(String(r1(fw)), (X(x0) + X(x1)) / 2, yd - 1.2, { align: "center" });
+  const xd = X(x0) - 8; arrowLine(doc, xd, Y(y1), xd, Y(y0)); doc.line(X(x0) - 1, Y(y1), xd - 1.5, Y(y1)); doc.line(X(x0) - 1, Y(y0), xd - 1.5, Y(y0));
+  doc.text(String(r1(fh)), xd - 1.2, (Y(y0) + Y(y1)) / 2, { angle: 90, align: "center" });
+  doc.setFontSize(10); doc.setTextColor(200, 0, 0); doc.text("CUT", mg + 4, PH - mg - 44); doc.setTextColor(0, 70, 200); doc.text("GROOVE", mg + 16, PH - mg - 44); doc.setTextColor(0);
+  titleBlock(doc, `1:${FS}`, "Flat pattern", null, fw, fh);
+  m.root.traverse(o => o.geometry && o.geometry.dispose());
+  function titleBlock(d, scale, sheet, s, fw2, fh2) {
+    const w = 150, h = 34, x = PW - mg / 2 - w, y = PH - mg / 2 - h;
+    d.setLineWidth(.4); d.rect(x, y, w, h); d.line(x, y + 12, x + w, y + 12); d.line(x + 75, y + 12, x + 75, y + h);
+    d.setFontSize(16); d.text(String(part.name || "Part"), x + 4, y + 9);
+    d.setFontSize(9); d.text(`Qty ${part.qty || 1}`, x + w - 4, y + 9, { align: "right" });
+    const L2 = [`Material ACM ${part.bend.th} mm`, `Scale ${scale}`, sheet, new Date().toLocaleDateString("en-GB")];
+    L2.forEach((t, i) => d.text(t, x + 4, y + 17 + i * 5));
+    const R2 = s ? [`Assembled ${r1(s.x)} × ${r1(s.y)} × ${r1(s.z)}`, `Height ${part.H}${part.H2 > 0 && part.H2 !== part.H ? " / " + part.H2 : ""}`, `Faces ${part.faces.join(" + ")}`]
+      : [`Flat ${r1(fw2)} × ${r1(fh2)}`, `Grooves ${m.flat.grv.length + (m.flat.mit || []).length}`, `Units mm`];
+    R2.forEach((t, i) => d.text(t, x + 79, y + 17 + i * 5));
+  }
+}
+function arrowLine(d, xa, ya, xb, yb) {
+  d.line(xa, ya, xb, yb); const a = Math.atan2(yb - ya, xb - xa), L = 2, s = .35;
+  for (const [x, y, an] of [[xa, ya, a], [xb, yb, a + Math.PI]]) d.triangle(x, y, x + L * Math.cos(an + s), y + L * Math.sin(an + s), x + L * Math.cos(an - s), y + L * Math.sin(an - s), "F");
+}
+
+renderBatch(); let sp0 = "part"; try { sp0 = localStorage.getItem("ss-space") || (asm.on ? "asm" : "part"); } catch (e) { }
+setSpace(["part", "asm", "batch"].includes(sp0) ? sp0 : "part"); setFold(1);
+}
+</script>
+</body></html>

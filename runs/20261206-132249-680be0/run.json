@@ -1,0 +1,19 @@
+{
+  "id": "20261206-132249-680be0",
+  "tool_id": "glb-slimmer",
+  "tool_name": "GLB Slimmer",
+  "kind": "web",
+  "setup": false,
+  "by": "owner (web link)",
+  "argv": [
+    "C:\\Python314\\python.EXE",
+    "app.py"
+  ],
+  "inputs": {},
+  "status": "running",
+  "started_at": "2026-12-06T13:22:49",
+  "ended_at": null,
+  "exit_code": null,
+  "port": 65194,
+  "outputs": []
+}

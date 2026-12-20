@@ -1,0 +1,12 @@
+id: ezcam
+name: ProfileCNC (ezcam)
+description: 'Local CNC router CAM: toolpaths and G-code.'
+version: 1.0.0
+language: rust
+kind: gui
+tags:
+- cnc
+- cam
+- gcode
+run: ezcam.exe
+cwd: C:/Users/grafica/Desktop/walkabout/ProfileCNC/dist

@@ -1,0 +1,19 @@
+{
+  "id": "20261025-120331-9f450c",
+  "tool_id": "sign-studio",
+  "tool_name": "Sign Studio",
+  "kind": "web",
+  "setup": false,
+  "by": "you",
+  "argv": [
+    "C:\\Program Files\\nodejs\\node.EXE",
+    "server.mjs"
+  ],
+  "inputs": {},
+  "status": "running",
+  "started_at": "2026-10-25T12:03:31",
+  "ended_at": null,
+  "exit_code": null,
+  "port": 55301,
+  "outputs": []
+}

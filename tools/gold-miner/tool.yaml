@@ -1,0 +1,10 @@
+id: gold-miner
+name: Gold Miner
+description: Classic arcade gold mining game in a single web page.
+version: 1.0.0
+language: javascript
+kind: static
+dist: dist
+tags:
+- game
+- arcade

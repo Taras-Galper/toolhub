@@ -1,0 +1,10 @@
+id: sheet-studio
+name: Sheet Studio
+description: Build folded ACM sign parts, flip between folded and flat, export DXF and a 4-view drawing PDF.
+version: 0.1.0
+language: javascript
+kind: static
+dist: dist
+tags:
+- dxf
+- sheet-metal

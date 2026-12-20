@@ -1,0 +1,6 @@
+$ C:\Python314\python.EXE app.py
+GLB Slimmer on http://0.0.0.0:56910
+"GET / HTTP/1.1" 200 -
+"GET /favicon.ico HTTP/1.1" 204 -
+
+[toolhub] exited with code 1073807364

@@ -1,0 +1,13 @@
+id: dreamcatcher
+name: DreamCatcher
+description: Dream journal and interpreter (needs its OpenAI key in config.env).
+version: 1.0.0
+language: node
+kind: web
+tags:
+- ai
+- web
+run: node dist/index.js
+env:
+  NODE_ENV: production
+cwd: C:/Users/grafica/Desktop/walkabout/CURSOR/DreamCatcher

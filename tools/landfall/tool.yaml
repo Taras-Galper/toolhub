@@ -1,0 +1,11 @@
+id: landfall
+name: Landfall
+description: Turn-based colonial strategy game in the browser.
+version: 1.0.0
+language: rust
+kind: static
+tags:
+- game
+- strategy
+- rust
+dist: dist

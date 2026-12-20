@@ -1,0 +1,10 @@
+id: splat-viewer
+name: Splat Viewer
+description: Standalone Gaussian splat viewer from Signviz.
+version: 1.0.0
+language: javascript
+kind: static
+tags:
+- 3d
+- signage
+dist: dist

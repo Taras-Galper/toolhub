@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools</title>
+<style>
+:root{
+  --bg:#f6f5f2; --card:#fff; --line:#e4e2dc; --text:#1b1c1f; --dim:#6b6f78; --accent:#c8731a;
+  --static:#3f9d6a; --hub:#4a7fc1; --link:#8a8f99;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#131417;--card:#1b1d21;--line:#2b2e35;--text:#e8e9ec;--dim:#959aa5;--accent:#f0a030}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:40px 24px 64px}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+h1{margin:0;font-size:28px;letter-spacing:-.5px;flex:1}
+#q{width:min(320px,100%);padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font:inherit}
+#q:focus{outline:2px solid var(--accent);outline-offset:-1px}
+#tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}
+.tag{border:1px solid var(--line);background:none;color:var(--dim);border-radius:14px;padding:3px 11px;font:13px inherit;cursor:pointer}
+.tag.on{color:var(--text);border-color:var(--accent)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.card{display:flex;gap:14px;align-items:flex-start;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+.card:hover,.card:focus-visible{border-color:var(--accent);transform:translateY(-1px);outline:none}
+.tile{width:42px;height:42px;border-radius:10px;flex:none;display:grid;place-items:center;font-weight:700;font-size:18px;color:#fff;overflow:hidden}
+.tile img{width:100%;height:100%;object-fit:cover}
+.k-static{background:var(--static)} .k-link{background:var(--link)} .k-hub{background:var(--hub)}
+.body{min-width:0;flex:1}
+.name{display:flex;align-items:center;gap:6px;font-weight:600}
+.name svg{flex:none;color:var(--dim)}
+.desc{color:var(--dim);font-size:13.5px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.empty{grid-column:1/-1;color:var(--dim);text-align:center;padding:48px;border:1px dashed var(--line);border-radius:12px}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">Tools</h1><input id="q" type="search" placeholder="Search" aria-label="Search tools"></header>
+  <div id="tags"></div>
+  <div id="grid"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-label="sign-in needed"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+let tools = [], tag = null;
+
+function render() {
+  const q = $("#q").value.trim().toLowerCase();
+  const all = [...new Set(tools.flatMap(t => t.tags || []))].sort();
+  $("#tags").innerHTML = all.map(g => `<button class="tag${g === tag ? " on" : ""}" data-tag="${esc(g)}">${esc(g)}</button>`).join("");
+  const list = tools.filter(t => (!tag || (t.tags || []).includes(tag)) &&
+    (!q || [t.name, t.description, ...(t.tags || [])].join(" ").toLowerCase().includes(q)));
+  $("#grid").innerHTML = list.length ? list.map(t => {
+    const k = t.hub ? "hub" : t.kind;
+    const tile = t.icon ? `<img src="${esc(t.icon)}" alt="">` : esc((t.name || "?").trim()[0].toUpperCase());
+    return `<a class="card" href="${esc(t.href)}" target="_blank" rel="noopener">
+      <div class="tile k-${esc(k)}">${tile}</div>
+      <div class="body"><div class="name">${esc(t.name)}${t.hub ? LOCK : ""}</div>
+      ${t.description ? `<div class="desc">${esc(t.description)}</div>` : ""}</div></a>`;
+  }).join("") : `<div class="empty">No tools found</div>`;
+}
+
+$("#tags").onclick = e => { const b = e.target.closest(".tag"); if (b) { tag = tag === b.dataset.tag ? null : b.dataset.tag; render(); } };
+$("#q").oninput = render;
+document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement !== $("#q")) { e.preventDefault(); $("#q").focus(); } });
+
+fetch("registry.json", {cache: "no-store"}).then(r => r.json()).then(reg => {
+  tools = (reg.tools || []).sort((a, b) => a.name.localeCompare(b.name));
+  document.title = $("#title").textContent = reg.title || "Tools";
+  render();
+}).catch(() => { $("#grid").innerHTML = '<div class="empty">registry.json could not be loaded</div>'; });
+</script>
+</body>
+</html>

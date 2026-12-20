@@ -1,0 +1,19 @@
+{
+  "id": "20261206-132305-a6c7fc",
+  "tool_id": "sheet-calc",
+  "tool_name": "Sheet Weight Calculator",
+  "kind": "web",
+  "setup": false,
+  "by": "owner (web link)",
+  "argv": [
+    "C:\\Python314\\python.EXE",
+    "app.py"
+  ],
+  "inputs": {},
+  "status": "failed",
+  "started_at": "2026-12-06T13:23:05",
+  "ended_at": "2026-12-06T14:34:01",
+  "exit_code": 3221225786,
+  "port": 63607,
+  "outputs": []
+}

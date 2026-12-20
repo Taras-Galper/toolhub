@@ -1,0 +1,8 @@
+id: sheet-calc
+name: Sheet Weight Calculator
+description: Small web page that works out sheet and part weights for steel, aluminium and stainless.
+version: 1.0.0
+language: python
+kind: web
+tags: [sheet-metal, calculator, example]
+run: python app.py

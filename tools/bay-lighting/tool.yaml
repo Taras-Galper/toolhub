@@ -1,0 +1,11 @@
+id: bay-lighting
+name: Bay Apartment Lighting
+description: Interactive night lighting plan for the flat, with scenes, fixture schedule and electrician notes.
+version: 1.0.0
+language: javascript
+kind: static
+dist: dist
+private: true
+tags:
+- interior
+- lighting
