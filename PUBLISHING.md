@@ -41,6 +41,11 @@ env:                       # optional extra environment variables
   SOME_SETTING: "1"
 port: 5173                 # web tools only, optional (otherwise the hub assigns one)
 cwd: .                     # optional working folder, relative to the tool (owner-added tools may point at a project elsewhere)
+build: cargo build --release  # optional, runs on every deploy before the health check (compiled tools)
+healthcheck: python main.py --selftest   # optional, must exit 0 within healthcheck_timeout seconds
+healthcheck_timeout: 60    # optional, default 60
+health_path: /             # web tools only, optional: GET this path must answer below 500
+public: true               # optional: also list the tool on the public tools page (see section 9)
 ```
 
 Input types: `string`, `text` (multi-line), `number`, `integer`, `bool`, `select` (needs `options`),
@@ -91,11 +96,35 @@ e.g. `Saved bracket_100x50.dxf`. Make the tool also work outside ToolHub: defaul
 
 ## 7. Updating an existing tool
 
-Keep the same `id` and bump `version`. Read the current files first (`get_tool` with contents). Send all
-files with mode `full`, or only changed files with mode `patch` (plus `delete_files` for removals).
-Explain the change in `note`.
+Keep the same `id`. Read the current files first (`get_tool` with contents). Send all files with mode
+`full`, or only changed files with mode `patch` (plus `delete_files` for removals). Explain the change in
+`note`. Bump `version` yourself for a bigger change; if you leave it unchanged, the hub bumps the patch
+number (1.2.3 -> 1.2.4).
 
-## 8. After publishing
+## 8. After publishing: deploys, health checks and rollback
 
-The submission waits for the owner's approval. Once approved, test it with `run_tool` and fix any
-error you see in the log by publishing an update.
+`publish_tool` answers with a `status`:
+
+- **deployed** - the change is live. The hub backed up the old version, installed the new one, ran
+  `build` (if set) and a health check.
+- **rolled_back** - the health check failed, so the hub put the previous version back. Read `steps` for the
+  log, fix the problem and publish again.
+- **pending_approval** - the owner reviews it first. `decision.reasons` says why. Follow it with
+  `get_submission`. New tools, `gui` tools and changes to `kind`, `setup`, `build`, `run`, `healthcheck`,
+  `env`, `cwd` or to dependency files (requirements.txt, package.json, Cargo.toml, lock files, ...) always
+  wait for the owner. When the owner approves a new tool or a dependency change, the hub runs `setup` for you.
+
+Health checks per kind: `static` needs `<dist>/index.html`; `cli`/`gui`: every `.py` file must compile, a
+`node <file>` entry must pass `node --check`, a `run` path inside the tool (such as
+`target/release/x.exe`) must exist, and `healthcheck` must exit 0; `web`: the tool must start and open its
+port within `healthcheck_timeout` (and answer `health_path`). GUI tools are never launched.
+
+After a deploy, test the tool with `run_tool`. If something is wrong, `rollback_tool` puts the previous
+version back (it backs up the current one first). `list_versions` lists the backups.
+
+## 9. The public tools page
+
+Tools with `public: true` are synced to the owner's public tools page: static tools are copied there,
+web tools link to `https://<id>.<web_domain>/`, other kinds link to ToolHub. `public: false` takes a tool off
+the page. Never put secrets in a public tool. Only `id, name, description, kind, tags, language, version` and
+the icon are published, never `run`, `setup`, `env` or `inputs`.

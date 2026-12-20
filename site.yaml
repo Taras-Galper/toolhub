@@ -7,10 +7,15 @@ hub_url: https://hub.taftaras.com
 web_domain: taftaras.com
 # Where the dashboard lives on the site (matches ftp.remote_dir).
 base_path: /tools/
+# The live page, used by sync dry runs when no FTP password is set.
+public_url: https://taftaras.com/tools
 # Tool ids to leave off the public dashboard.
 hide: [gali-snake, dreamcatcher, dxf-plate, hanamal24, sheet-calc]
 ftp:
   host: ""                    # Hostinger hPanel > Files > FTP Accounts
   user: ""
-  remote_dir: public_html/tools
-  # The password is asked for when you upload (or set TOOLHUB_FTP_PASSWORD). It is never stored here.
+  remote_dir: public_html/tools  # sync only ever writes inside this folder, and it must be named "tools"
+  # port: 21
+  # allow_plain_ftp: false    # sync uses FTP over TLS; set true only if your host has no TLS
+  # The password comes from the TOOLHUB_FTP_PASSWORD environment variable (sync and ToolHub's automatic
+  # sync read it only from there; export-site.bat --upload asks for it if it is not set). Never store it here.

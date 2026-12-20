@@ -1,0 +1,20 @@
+# Secrets: tokens, the MCP secret path and approval settings live here. Never commit it.
+config.yaml
+*.env
+.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Managed by the hub at runtime
+deployments/
+versions/
+site_sync/
+pending/*/
+runs/*/
+runs/.deploy-out/
+hub.log
+mcp.log

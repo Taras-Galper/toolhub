@@ -1,0 +1,530 @@
+# ToolHub ↔ ChatGPT integration
+
+This lets ChatGPT build a tool, publish it to ToolHub and update it later, with no ZIP files and no
+copying. Updates the approval rules allow go live by themselves. Each one is versioned, backed up, built
+and health-checked, and rolled back automatically if the check fails. Everything else waits for you in
+the **Review** tab.
+
+> No real token, password or secret appears in this file. `<DEPLOY_TOKEN>`, `<ADMIN_TOKEN>`,
+> `<MCP_SECRET>` and `<FTP_PASSWORD>` are placeholders. The real values live in `config.yaml`, which is not in
+> Git, and in Windows environment variables.
+
+Contents: [1 How it fits together](#1-how-it-fits-together) · [2 Connecting](#2-connecting) ·
+[3 Authentication](#3-authentication) · [4 Approval rules](#4-approval-rules) ·
+[5 Deploys, versions, backups, rollback](#5-deploys-versions-backups-and-rollback) ·
+[6 MCP tools](#6-mcp-tools-what-chatgpt-calls) · [7 HTTP API](#7-http-api-with-example-payloads) ·
+[8 Publishing and updating](#8-publishing-and-updating-a-tool) · [9 Checking a deploy](#9-checking-a-deploy) ·
+[10 Public tools page](#10-public-tools-page-sync) · [11 Owner checklist](#11-owner-checklist) ·
+[12 Troubleshooting](#12-troubleshooting) · [13 Security notes](#13-security-notes)
+
+---
+
+## 1. How it fits together
+
+```
+ChatGPT ──HTTPS──> https://mcp.taftaras.com/<MCP_SECRET>/mcp
+                     │  Cloudflare Access: Bypass on this one path; every other path needs your login
+                     ▼
+                   cloudflared (tunnel on the ToolHub PC)
+                     ▼
+                   MCP server   http://127.0.0.1:8801   (mcp/toolhub_mcp.py --as chatgpt-deploy --http)
+                     │  X-Toolhub-Token: <DEPLOY_TOKEN>     (scoped deploy token, never the admin token)
+                     ▼
+                   ToolHub hub  http://localhost:8800    (hub/server.py, require_token: true)
+                     ├── tools/<id>/          live tools
+                     ├── versions/<id>/*.zip  backups (one per change)
+                     ├── deployments/*.json   deploy records with logs
+                     └── public sync ──FTPS──> taftaras.com/tools/  (tools with public: true only)
+
+hub.taftaras.com and *.taftaras.com (web tools) keep going to the hub behind Cloudflare Access, as before.
+```
+
+Your workflow:
+
+1. You ask ChatGPT to build an app. It builds and tests it.
+2. ChatGPT calls `publish_tool`. A new tool waits in **Review**. You approve it once in the dashboard,
+   and the hub runs its `setup` for you.
+3. Later you ask for changes. ChatGPT reads the current files (`get_tool`), sends the change, and the hub
+   deploys it: backup, install, build, health check, then live or rolled back.
+4. If the tool is `public: true`, the public tools page is updated too.
+
+## 2. Connecting
+
+| What | Value |
+|---|---|
+| MCP server URL (ChatGPT connector) | `https://mcp.taftaras.com/<MCP_SECRET>/mcp` |
+| Transport | Streamable HTTP, stateless, JSON responses |
+| ChatGPT authentication setting | **No authentication**. The secret path is the key; Cloudflare Access protects everything else on the host |
+| Token the MCP server uses toward the hub | `deploy_tokens.chatgpt-deploy` in `config.yaml` (scoped) |
+| Hub API (local, and behind Cloudflare Access at `https://hub.taftaras.com`) | `http://localhost:8800/api/...` |
+| Interactive API docs | `http://localhost:8800/api/docs` |
+
+`<MCP_SECRET>` is `mcp_secret` in `config.yaml`. `start-remote-mcp.bat` creates it on its first start and
+prints the full local URL.
+
+## 3. Authentication
+
+Send a token as `X-Toolhub-Token: <token>` or `Authorization: Bearer <token>`.
+
+| Token (config.yaml) | Role | Can | Cannot |
+|---|---|---|---|
+| `admin_token` | owner | everything | (yours only; never give it to an AI) |
+| `deploy_tokens.<name>.token` | `deployer` | what its `scopes` allow, on the tools its `tools` patterns match | approve/reject, delete, restore, run `setup`, launch GUI tools, change config |
+| `publish_tokens.<name>` (old style) | `ai` | publish to Review, read, run approved tools | everything else; never deploys by itself |
+
+Scopes of a deploy token:
+
+| Scope | Allows |
+|---|---|
+| `read` | `get_status`, reading tools, deployments and versions |
+| `publish` | submitting new tools and updates (they go to Review unless `deploy` and the approval rules allow more) |
+| `deploy` | letting the approval rules deploy its updates without Review |
+| `rollback` | putting an earlier backup live again |
+| `run` | running approved non-GUI tools (if `allow_ai_run` is true) and on-demand health checks |
+| `sync` | syncing `public: true` tools to the public tools page |
+
+The hub adds this block to `config.yaml` on its first start after the update. Your file is only appended
+to, so your own settings and comments stay as they are:
+
+```yaml
+deploy_tokens:
+  chatgpt-deploy:
+    token: <DEPLOY_TOKEN>        # random, generated by the hub
+    scopes: [read, publish, deploy, rollback, run, sync]
+    tools: ["*"]                 # glob patterns, e.g. ["my-*", "dxf-layer-merger"]
+```
+
+**Rotate the deploy token:** replace its `token:` value with a new random string, then run `restart-mcp.bat`.
+The hub picks up config changes by itself. To make one,
+`.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(24))"`.
+**Revoke it:** delete the `chatgpt-deploy` entry and run `restart-mcp.bat`.
+
+`require_token: true` must be set in `config.yaml`. With `false`, anyone who reaches the hub would act as
+the owner, so the remote MCP server refuses to start and `/api/status` shows a warning.
+
+## 4. Approval rules
+
+Only deploy tokens with the `deploy` scope can skip Review. Publish tokens and the `inbox/` folder always go
+to Review, as before. Defaults (appended to `config.yaml` as `approval:`):
+
+```yaml
+approval:
+  auto_deploy: true            # master switch; false = everything goes to Review
+  trusted_tools: []            # tool ids or globs whose updates go live without Review, e.g. [sign-studio, "demo-*"]
+  auto_kinds: [static]         # kinds that go live without Review even when not trusted
+  review_new_tools: true       # new tools always wait for you
+  review_kinds: [gui]          # these kinds always wait for you
+  review_setup_changes: true   # a change to any sensitive key waits for you
+  review_dependency_changes: true   # added/changed requirements.txt, package.json, Cargo.toml, lock files, ...
+  sensitive_keys: [kind, setup, build, run, healthcheck, env, cwd]
+  run_setup_on_approve: true   # when you approve a new tool or a dependency/setup change, run setup during the deploy
+```
+
+How a deploy-token submission is decided:
+
+| Situation | Result |
+|---|---|
+| New tool | Review |
+| `kind: gui` (before or after) | Review |
+| `kind`, `setup`, `build`, `run`, `healthcheck`, `env` or `cwd` changed | Review |
+| A dependency file added or changed | Review |
+| Otherwise, tool id in `trusted_tools` | deployed |
+| Otherwise, `kind: static` | deployed |
+| Otherwise | Review |
+
+The reasons come back in `decision.reasons` and show on the Review card.
+
+## 5. Deploys, versions, backups and rollback
+
+Every change that goes live is a **deployment**: an approval, an automatic deploy, a rollback or a restore.
+
+1. **Version:** if an update does not raise `version`, the hub sets the next patch version (1.2.3 → 1.2.4).
+   A stale manifest never moves the version backwards.
+2. **Backup:** the live folder is zipped to `versions/<id>/<timestamp>.zip`.
+3. **Install:** the new files replace the old ones. `node_modules`, `.venv` and `target` are carried over.
+4. **Setup:** only when you approved a new tool or a dependency/setup change.
+5. **Build:** the manifest's `build` command, if any (e.g. `cargo build --release`).
+6. **Health check** (per kind):
+   - `static`: `<dist>/index.html` exists and is not empty
+   - `cli`, `gui`, `web`: every `.py` file compiles; a `node <file>` entry passes `node --check`; a `run` path
+     inside the tool (e.g. `target/release/x.exe`) exists; the optional `healthcheck` command exits 0
+   - `web`: the tool starts and opens its port within `healthcheck_timeout` (default 60 s); with
+     `health_path` set, `GET` on it must answer below 500. A web tool that was running before is left running.
+   - `gui`: never launched
+7. **Result:** `deployed`, or **`rolled_back`**: the backup is installed again (and rebuilt), and the failed
+   version is kept as a backup too. A new tool has nothing to roll back to, so it stays installed with
+   status `failed` for you to fix.
+
+Records: `deployments/<deployment-id>.json`, the **Deploys** tab, `GET /api/deployments`.
+
+Supported languages:
+
+| Tool | Typical manifest |
+|---|---|
+| Static (HTML/JS/WASM, Vite/Next export) | `kind: static`, `dist: dist` |
+| Python | `run: python main.py`, `setup: pip install -r requirements.txt` |
+| Node.js | `run: node server.mjs`, `setup: npm install` |
+| Rust | `run: target/release/<name>.exe`, `build: cargo build --release` |
+| Anything else | any `run`, with `build` and `healthcheck` as needed (Go, .NET, ...) |
+
+## 6. MCP tools (what ChatGPT calls)
+
+| Tool | Read-only | Purpose |
+|---|---|---|
+| `get_publishing_spec` | yes | Packaging rules (PUBLISHING.md). Read it before publishing |
+| `get_status` | yes | Role, scopes, approval rules, pending count, recent deployments, sync state |
+| `list_tools` / `get_tool` | yes | Live tools; one tool's manifest and files (`include_contents: true` for file text) |
+| `publish_tool` | no | Publish a new tool or an update (`mode: full` or `patch`) |
+| `get_submission` | yes | Follow a submission: `pending_approval`, `deployed`, `rolled_back`, `failed`, `rejected` |
+| `list_pending` | yes | Submissions waiting for you |
+| `list_deployments` / `get_deployment` | yes | Deploy history with step logs |
+| `list_versions` | yes | Backups of a tool, newest first |
+| `rollback_tool` | no | Put a backup live again (default: the newest) |
+| `check_tool_health` | yes | Run a tool's health check now (may briefly start a web tool) |
+| `run_tool` / `get_run` / `read_run_output` | no / yes / yes | Test an approved tool and read its output |
+| `sync_public_site` | no | Sync `public: true` tools to the public page (`dry_run: true` first) |
+
+## 7. HTTP API with example payloads
+
+Base URL `http://localhost:8800` (or `https://hub.taftaras.com` after the Cloudflare login). Examples use
+`curl` (PowerShell: `curl.exe`).
+
+### Publish a new tool or a full update: `POST /api/publish` (scope `publish`)
+
+```bash
+curl -s http://localhost:8800/api/publish \
+  -H "X-Toolhub-Token: <DEPLOY_TOKEN>" -H "Content-Type: application/json" \
+  -d '{
+    "manifest": "id: dxf-bracket\nname: DXF Bracket\nkind: cli\nlanguage: python\nversion: 1.0.0\nrun: python main.py\nsetup: pip install -r requirements.txt\nhealthcheck: python main.py --help\npublic: false\n",
+    "files": {"main.py": "import argparse\n...", "requirements.txt": "ezdxf==1.3.0\n"},
+    "binary_files": {"icon.png": "<base64>"},
+    "mode": "full",
+    "note": "First version: L-bracket DXF from width, height and hole size."
+  }'
+```
+
+Answer when it waits for review:
+
+```json
+{"ok": true, "status": "pending_approval", "pending_id": "dxf-bracket--20261220-101500-ab12",
+ "tool_id": "dxf-bracket", "version": "1.0.0",
+ "decision": {"auto": false, "reasons": ["new tool"]},
+ "changes": {"added": ["main.py", "requirements.txt", "tool.yaml"], "removed": [], "changed": []}}
+```
+
+### Update only some files: `mode: "patch"`
+
+```json
+{"tool_id": "dxf-layer-merger", "mode": "patch",
+ "files": {"dist/index.html": "<!doctype html>..."}, "delete_files": ["dist/old.js"],
+ "note": "Labels no longer overlap the GRAVE layer."}
+```
+
+Without `manifest`, `tool_id` names the tool and its current `tool.yaml` is kept. Answer when it deploys:
+
+```json
+{"ok": true, "status": "deployed", "deployment_id": "20261220-101733-412305-dxf-layer-merger",
+ "tool_id": "dxf-layer-merger", "version": "2.0.1", "previous_version": "2.0.0", "version_bumped": true,
+ "backup": "20261220-101733.zip", "decision": {"auto": true, "reasons": ["kind 'static' is in approval.auto_kinds"]},
+ "steps": [{"step": "install", "ok": true}, {"step": "health", "ok": true, "detail": "index.html present"}],
+ "message": "dxf-layer-merger 2.0.1 is live."}
+```
+
+When the health check fails, the answer has `"status": "rolled_back"`, `"ok": false`, and `steps` holds the
+failing output.
+
+### Publish a ZIP: `POST /api/publish/zip` (multipart)
+
+```bash
+curl -s http://localhost:8800/api/publish/zip -H "X-Toolhub-Token: <DEPLOY_TOKEN>" \
+  -F file=@my-tool.zip -F mode=full -F "note=What changed"
+```
+
+### Follow a submission: `GET /api/submissions/{pending_id}`
+
+```json
+{"pending_id": "dxf-bracket--20261220-101500-ab12", "status": "deployed", "deployment_id": "...", "version": "1.0.0"}
+```
+
+### Status: `GET /api/status`
+
+```json
+{"ok": true, "version": "2.0.0", "require_token": true,
+ "you": {"role": "deployer", "name": "chatgpt-deploy", "scopes": ["deploy", "publish", "read", "rollback", "run", "sync"], "tools": ["*"]},
+ "tools": 21, "pending": 1, "approval": {"auto_deploy": true, "trusted_tools": [], "auto_kinds": ["static"], "...": "..."},
+ "recent_deployments": [{"id": "...", "tool_id": "dxf-layer-merger", "action": "deploy", "status": "deployed", "version": "2.0.1"}],
+ "site_sync": {"status": "ok", "added": [], "updated": ["dxf-layer-merger"]}, "warnings": []}
+```
+
+`GET /api/health` → `{"ok": true, "service": "toolhub", "version": "2.0.0"}` (no token).
+
+### Deployments: `GET /api/deployments?tool_id=<id>&limit=10`, `GET /api/deployments/{deployment_id}`
+
+### Versions and rollback
+
+```bash
+curl -s http://localhost:8800/api/tools/dxf-layer-merger/versions
+# ["20261220-101733.zip", "20261206-132249.zip"]
+
+curl -s -X POST http://localhost:8800/api/tools/dxf-layer-merger/rollback \
+  -H "X-Toolhub-Token: <DEPLOY_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"reason": "Labels moved off the sheet", "version": "20261220-101733.zip"}'
+```
+
+Without `version` it goes back to the newest backup. The current version is backed up first, so a
+rollback can itself be rolled back.
+
+### Health check now: `GET /api/tools/{id}/health` (scope `run`)
+
+### Run a tool: `POST /api/tools/{id}/run` (scope `run`)
+
+```json
+{"inputs": {"width": 120, "sketch": {"filename": "s.png", "base64": "<base64>"}}}
+```
+
+Then `GET /api/runs/{run_id}` for status and log, and `GET /api/runs/{run_id}/out/{file}` for output files.
+
+### Public page sync: `POST /api/sync` (scope `sync`)
+
+```json
+{"dry_run": true}
+```
+
+```json
+{"status": "ok", "dry_run": true, "public_tools": ["dxf-bracket"], "added": ["dxf-bracket"], "updated": [],
+ "removed": [], "kept": 17, "registry_tools": 18, "files_to_upload": 3, "warnings": []}
+```
+
+Owner-only endpoints (admin token): `POST /api/pending/{id}/approve`, `POST /api/pending/{id}/reject`,
+`POST /api/tools/{id}/restore`, `DELETE /api/tools/{id}`.
+
+Errors come back as `{"error": "..."}` with 400 (bad request), 401 (no or unknown token), 403 (missing
+scope, tool not allowed for this token, owner-only action), 404, 413 (over 50 MB), or 422 (invalid
+`tool.yaml`).
+
+## 8. Publishing and updating a tool
+
+What ChatGPT should do (the MCP server's instructions say the same):
+
+1. `get_publishing_spec` once, then follow it: one folder, `tool.yaml`, no `node_modules`/`.venv`/`target`,
+   outputs into `TOOLHUB_OUT`, must run on Windows.
+2. **New tool:** `publish_tool` with `mode: full`. It waits for you. Tell the user it is in Review, then
+   follow it with `get_submission`.
+3. **Update:** `get_tool` with `include_contents: true` → change → `publish_tool` with the same `id` (`full`,
+   or `patch` with only the changed files plus `delete_files`). Write a clear `note`.
+4. Read the answer:
+   - `deployed`: test it with `run_tool` (or open `https://taftaras.com/tools/t/<id>/` for public static tools)
+   - `rolled_back`: read `steps`, fix it, publish again
+   - `pending_approval`: tell the user what is waiting and why (`decision.reasons`)
+5. If the user reports a problem after a deploy: `rollback_tool`.
+
+Manifest keys that matter for deploys: `version`, `build`, `healthcheck`, `healthcheck_timeout`,
+`health_path`, `public`.
+
+## 9. Checking a deploy
+
+- Answer of `publish_tool`: `status`, `version`, `steps`
+- `get_submission <pending_id>` / `GET /api/submissions/{pending_id}`
+- `list_deployments <tool_id>` / `GET /api/deployments?tool_id=<id>`: each record has `status`
+  (`deploying`, `deployed`, `rolled_back`, `failed`, `rejected`), `backup`, `version`, `previous_version`, and
+  `steps` with logs
+- `check_tool_health <tool_id>`
+- In the dashboard: **Deploys** tab (click a row for the log), **History** button per tool
+- Public page: `get_status` → `site_sync`
+
+## 10. Public tools page sync
+
+Tools with `public: true` in `tool.yaml` are synced to `https://taftaras.com/tools`:
+
+- The live `registry.json` is read first. **Every tool already listed stays listed**, including the 17 that
+  are there today. A public tool replaces only its own entry, and new ones are added at the end.
+- `public: false` takes a tool off the list. Its files stay on the server.
+- Tools in `site.yaml` `hide` are never synced.
+- Only files inside `ftp.remote_dir` are written, and that folder must be named `tools`. Nothing is ever
+  deleted. `registry.json` is uploaded last. Unchanged tools are not uploaded again.
+- If no `registry.json` is found at `ftp.remote_dir`, the sync stops, so a wrong path cannot create a
+  second page.
+- The FTP password is read **only** from the `TOOLHUB_FTP_PASSWORD` environment variable. Connections use
+  FTP over TLS.
+- Automatic after each deploy of a public tool when `config.yaml` has `site_sync: {auto: true}`. Manual:
+  `sync-site.bat`, `sync-site.bat --dry-run`, `POST /api/sync`, or the MCP tool `sync_public_site`.
+
+`export-site.bat --upload` (full rebuild and upload of all non-hidden tools) still works as before.
+
+## 11. Owner checklist
+
+Run these on the ToolHub PC, in the ToolHub folder.
+
+### A. Get the update
+
+```bat
+git fetch origin
+git checkout claude/chatgpt-deploy-integration
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+(Or merge the branch into `main` after review.) `config.yaml` is listed in `.gitignore`, so Git leaves your
+copy alone.
+
+### B. Settings in `config.yaml`
+
+Open `config.yaml` in a text editor:
+
+1. Set **`require_token: true`**. Change it if it says `false`; add the line if it is missing.
+2. Add `mcp_public_host: mcp.taftaras.com`. It is used only for printed URLs and by `verify-integration.bat`.
+3. Optional: `site_sync: {auto: true}`, so deploys of `public: true` tools update the public page.
+4. Optional: list tools ChatGPT may update without Review under `approval.trusted_tools` (after step C
+   adds the block). Static tools already deploy without Review.
+
+The hub reads `config.yaml` changes while running, except `host` and `port`.
+
+### C. Restart the hub
+
+```bat
+restart-hub.bat
+```
+
+On this first start the hub appends `deploy_tokens:` (with a new random `chatgpt-deploy` token) and
+`approval:` to `config.yaml`. Because `require_token` is now true, open the dashboard with
+`admin-login.bat` (or the `#token=` link the hub prints) on each device once.
+
+### D. Start the remote MCP server
+
+```bat
+start-remote-mcp.bat
+```
+
+It uses the `chatgpt-deploy` token and listens on `127.0.0.1:8801`. The first start writes `mcp_secret` to
+`config.yaml`. To have it start with Windows: `autostart-mcp-on.bat` (log in `mcp.log`). After code or
+config changes, run `restart-mcp.bat`.
+
+### E. Cloudflare Tunnel: public hostname
+
+Cloudflare dashboard → **Zero Trust → Networks → Tunnels** → your ToolHub tunnel → **Public Hostname** →
+**Add a public hostname**:
+
+| Field | Value |
+|---|---|
+| Subdomain | `mcp` |
+| Domain | `taftaras.com` |
+| Path | (empty) |
+| Service | `HTTP` · `localhost:8801` |
+
+Make sure `mcp.taftaras.com` is listed **above** any `*.taftaras.com` wildcard route, which sends web tools to
+port 8800. Order matters. With a locally managed tunnel (`config.yml`), add the rule before the wildcard
+and restart `cloudflared`:
+
+```yaml
+ingress:
+  - hostname: mcp.taftaras.com
+    service: http://localhost:8801
+  - hostname: hub.taftaras.com
+    service: http://localhost:8800
+  - hostname: "*.taftaras.com"
+    service: http://localhost:8800
+  - service: http_status:404
+```
+
+### F. Cloudflare Access: bypass on the secret path only
+
+Zero Trust → **Access → Applications → Add an application → Self-hosted**:
+
+1. Name: `ToolHub MCP (ChatGPT)`. Session duration: any.
+2. Public hostname: subdomain `mcp`, domain `taftaras.com`, **path `<MCP_SECRET>/mcp`** (the value of
+   `mcp_secret` from `config.yaml`, without slashes around it).
+3. Policy: name `ChatGPT connector`, **Action: Bypass**, Include: **Everyone**.
+4. Save.
+
+The rest of `mcp.taftaras.com` must stay behind your login. If your existing ToolHub Access application
+covers `*.taftaras.com`, that already does it. Otherwise add a second self-hosted application for
+`mcp.taftaras.com` (no path) with an **Allow** policy for your email. Access uses the most specific
+matching path, so only `/<MCP_SECRET>/mcp` is open. If you change `mcp_secret`, update this path too.
+
+### G. FTP for the public page (once)
+
+1. hPanel → **Files → FTP Accounts**: create an FTP account limited to the taftaras.com website folder
+   (recommended), or use your main one.
+2. In `site.yaml`, fill `ftp.host` and `ftp.user`, and set `ftp.remote_dir` to the `tools` folder as that
+   account sees it: `tools` for an account limited to the taftaras.com folder, otherwise usually
+   `domains/taftaras.com/public_html/tools`.
+3. Store the password as a user environment variable, in a **new** Command Prompt:
+
+   ```bat
+   setx TOOLHUB_FTP_PASSWORD "<FTP_PASSWORD>"
+   ```
+
+4. Open another new Command Prompt and run `sync-site.bat --dry-run`. Expect `"kept": 17` and no `removed`
+   tools. If it says no registry.json was found, fix `remote_dir`.
+5. Run `restart-hub.bat` from a new Command Prompt, so the hub sees the variable.
+
+Mark tools with `public: true` when you want ChatGPT's updates to reach the public page.
+
+### H. Verify
+
+```bat
+verify-integration.bat --public --sync
+```
+
+All checks should say PASS: `require_token`, deploy token, hub, local MCP, public MCP through Cloudflare,
+`mcp.taftaras.com/` protected, `hub.taftaras.com` asks for login, sync dry run. Leave out `--sync` if you
+skipped G.
+
+### I. Add the connector in ChatGPT
+
+Menu names can differ slightly between ChatGPT versions. Custom MCP connectors need **developer mode**.
+
+1. ChatGPT → **Settings → Apps & Connectors → Advanced settings** → turn on **Developer mode**.
+2. **Settings → Apps & Connectors → Create** (or **Add custom connector**):
+   - Name: `ToolHub`
+   - Description: `My ToolHub: publish, update, roll back and test my tools`
+   - MCP server URL: `https://mcp.taftaras.com/<MCP_SECRET>/mcp`
+   - Authentication: **No authentication**
+   - Tick **I trust this application**, then **Create**.
+3. ChatGPT should list the tools from section 6. In a new chat, open **+ → Developer mode** (or the tools
+   menu) and switch **ToolHub** on.
+4. ChatGPT asks you to confirm write actions (`publish_tool`, `rollback_tool`, `run_tool`,
+   `sync_public_site`). Read-only tools run without asking.
+
+### J. First test
+
+In a chat with ToolHub switched on:
+
+1. *"Call get_status on ToolHub and tell me my role and approval rules."* Expect role `deployer`, token
+   `chatgpt-deploy`.
+2. *"Build a tiny static page 'hello-toolhub' that shows today's date, and publish it to ToolHub."*
+   Expect `pending_approval` with the reason `new tool`. Approve it in **Review**, then the **Deploys** tab shows
+   `deployed`.
+3. *"Change hello-toolhub to show the time too."* Expect `deployed` with version 1.0.1, and no Review.
+4. *"Roll hello-toolhub back."* Expect version 1.0.0 to be live again.
+5. Remove the test tool in the dashboard when done (it is archived in `versions/` first).
+
+## 12. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| ChatGPT: "couldn't connect" / error creating the connector | Run `verify-integration.bat --public`. Check that the MCP window is running, the tunnel route is above the wildcard, and the Access Bypass path equals `mcp_secret`. |
+| ChatGPT reports an OAuth or discovery error | Add a second Access Bypass application for path `.well-known/` on `mcp.taftaras.com`. The MCP server answers 404 there, which tells ChatGPT there is no OAuth. |
+| `public MCP: ... 302/403` in verify | The Access Bypass application is missing or its path is wrong. |
+| `hub reached through MCP: role is 'ai'` | The MCP server was started with a publish token. Use `start-remote-mcp.bat` (`--as chatgpt-deploy`). |
+| MCP server exits: `require_token: false` | Set `require_token: true` in `config.yaml`, then `restart-hub.bat` and `restart-mcp.bat`. |
+| Everything goes to Review | See `decision.reasons`. `approval.auto_deploy` may be false, the tool may not be in `trusted_tools`, or a dependency/setup change may be involved. |
+| `rolled_back` on every update of a web tool | It must listen on `0.0.0.0:$PORT` within `healthcheck_timeout`. Raise the timeout for slow starters. |
+| Sync: `TOOLHUB_FTP_PASSWORD is not set` | `setx` it, then restart the hub from a new window (step G). |
+| Sync: `No registry.json in ...` | `ftp.remote_dir` points at the wrong folder for that FTP account. |
+| Sync: `FTP over TLS failed` | Check host and user. Plain FTP only with `ftp.allow_plain_ftp: true` (not recommended). |
+
+## 13. Security notes
+
+- The admin token never leaves your devices. The MCP server and ChatGPT only ever hold the scoped deploy
+  token.
+- A deploy token cannot approve, reject, delete, restore, run `setup`, launch GUI tools or edit config.
+  Executable changes that could bring in new code paths (new tools, `run`/`setup`/`env` changes, new
+  dependencies) need you.
+- `require_token: true`: the hub accepts changes only with a token, even from the LAN or through Access.
+- Only `/<MCP_SECRET>/mcp` on `mcp.taftaras.com` is reachable without your Cloudflare login. The MCP server
+  listens on `127.0.0.1` only. Treat the connector URL like a password. Rotate it by deleting `mcp_secret`
+  from `config.yaml`, running `restart-mcp.bat`, and updating the Access path and the ChatGPT connector.
+- `config.yaml` is in `.gitignore`. A copy was committed before. Its tokens have been changed since, and the
+  history must not be reused. Keep `config.yaml` out of Git.
+- Public static tools are published on the internet: never put secrets in them. The sync publishes only
+  `id, name, description, kind, tags, language, version, icon` and the static files.

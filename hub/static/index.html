@@ -82,6 +82,7 @@ a{color:var(--accent)}
     <button data-tab="tools" class="on">Tools</button>
     <button data-tab="review">Review <span id="pendingBadge"></span></button>
     <button data-tab="runs">Runs</button>
+    <button data-tab="deploys">Deploys</button>
   </nav>
   <div class="spacer"></div>
   <span id="authState" class="muted" style="cursor:pointer" onclick="openToken()"></span>
@@ -101,6 +102,10 @@ a{color:var(--accent)}
   </section>
   <section id="tab-runs" hidden>
     <table><thead><tr><th>Started</th><th>Tool</th><th>By</th><th>Status</th><th>Outputs</th></tr></thead><tbody id="runRows"></tbody></table>
+  </section>
+  <section id="tab-deploys" hidden>
+    <div class="notice">Every change that went live: approvals, automatic deploys by AI deploy tokens, rollbacks and rejections. A failed health check puts the previous version back by itself.</div>
+    <table><thead><tr><th>When</th><th>Tool</th><th>Action</th><th>Version</th><th>By</th><th>Status</th></tr></thead><tbody id="deployRows"></tbody></table>
   </section>
 </main>
 
@@ -145,7 +150,7 @@ const post = (p, body) => api(p, {method: "POST", headers: {"Content-Type": "app
 // ---------- tabs
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  ["tools", "review", "runs"].forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
+  ["tools", "review", "runs", "deploys"].forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
   refresh();
 });
 
@@ -333,6 +338,7 @@ async function renderPending() {
     <h3>${esc(p.name)} <span class="muted" style="font-weight:400">${p.is_update ? "update" : "new tool"}</span></h3>
     <div class="muted">from <b>${esc(p.submitted_by)}</b> · ${esc(when(p.submitted_at))}</div>
     ${p.note ? `<div class="desc">${esc(p.note)}</div>` : ""}
+    ${p.decision && p.decision.reasons ? `<div class="muted" style="font-size:12px">Waiting because: ${esc(p.decision.reasons.join("; "))}</div>` : ""}
     <div style="font-size:12px"><span class="add">+${p.changes.added.length}</span> <span class="chg">~${p.changes.changed.length}</span> <span class="rem">-${p.changes.removed.length}</span> files</div>
     <div class="row"><button class="btn primary" onclick="reviewPending('${p.pid}')">Review</button></div></div>`).join("")}</div>` : `<div class="empty">Nothing waiting for review.</div>`;
 }
@@ -344,13 +350,18 @@ async function reviewPending(pid) {
     <button class="btn danger" onclick="decide('${pid}','reject')">Reject</button>
     <button class="btn primary" onclick="decide('${pid}','approve')">Approve</button></div>
     ${p.note ? `<div class="notice">${esc(p.note)}</div>` : ""}
+    ${p.decision && p.decision.reasons ? `<div class="muted" style="font-size:12px;margin-bottom:8px">Waiting because: ${esc(p.decision.reasons.join("; "))}${p.version ? ` · version ${esc(p.version)}` : ""}</div>` : ""}
     ${ch.removed.length ? `<div class="rem" style="font-size:12px;margin-bottom:8px">Removes: ${esc(ch.removed.join(", "))}</div>` : ""}`);
   document.querySelectorAll("#fl div").forEach(d => d.classList.add(mark(d.dataset.p)));
   $("#dlgTitle").textContent = `Review: ${p.name}`;
 }
 async function decide(pid, what) {
-  try { await post(`/api/pending/${pid}/${what}`); closeDlg(); toast(what === "approve" ? "Approved — it's on the dashboard" : "Rejected"); refresh(); }
-  catch (e) { alert(e.message); }
+  try {
+    const r = await post(`/api/pending/${pid}/${what}`); closeDlg(); refresh();
+    if (what !== "approve") return toast("Rejected");
+    if (r && r.status === "deployed") return toast("Approved — it's on the dashboard");
+    alert(`Approved, but the deploy ended as "${r && r.status}": ${(r && r.message) || ""}\nSee the Deploys tab for the log.`);
+  } catch (e) { alert(e.message); }
 }
 
 // ---------- runs
@@ -360,6 +371,22 @@ async function renderRuns() {
   lastRuns = Object.fromEntries(rs.map(r => [r.id, r]));
   if ($("#tab-runs").hidden) return;
   $("#runRows").innerHTML = rs.map(r => `<tr class="click" onclick="showRun('${r.id}')"><td>${esc(when(r.started_at))}</td><td>${esc(r.tool_name)}${r.setup ? " (setup)" : ""}</td><td>${esc(r.by)}</td><td class="st-${r.status}">${esc(r.status)}</td><td>${r.outputs.length || ""}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No runs yet</td></tr>`;
+}
+
+// ---------- deploys
+let lastDeploys = {};
+async function renderDeploys() {
+  if ($("#tab-deploys").hidden) return;
+  const ds = await api("/api/deployments?limit=60");
+  lastDeploys = Object.fromEntries(ds.map(d => [d.id, d]));
+  $("#deployRows").innerHTML = ds.map(d => `<tr class="click" onclick="showDeploy('${esc(d.id)}')"><td>${esc(when(d.started_at))}</td><td>${esc(d.tool_id)}</td><td>${esc(d.action)}</td><td>${esc(d.version || "")}</td><td>${esc(d.by)}</td><td class="st-${d.status === "deployed" ? "done" : d.status === "rolled_back" || d.status === "failed" ? "failed" : d.status}">${esc(d.status)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No deployments yet</td></tr>`;
+}
+function showDeploy(id) {
+  const d = lastDeploys[id]; if (!d) return;
+  showDlg(`${d.action} #${d.number} — ${d.tool_id}`, `<p><b>${esc(d.status)}</b> · ${esc(d.message || "")}</p>
+    <p class="muted">${d.previous_version ? `${esc(d.previous_version)} → ` : ""}${esc(d.version || "")} · by ${esc(d.by)}${d.approved_by ? ` · approved by ${esc(d.approved_by)}` : ""}${d.backup ? ` · backup ${esc(d.backup)}` : ""}</p>
+    ${d.note ? `<div class="notice">${esc(d.note)}</div>` : ""}
+    ${(d.steps || []).map(s => `<div style="margin-top:10px"><b class="st-${s.ok ? "done" : "failed"}">${s.ok ? "✓" : "✗"} ${esc(s.step)}</b><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(s.detail)}</pre></div>`).join("")}`);
 }
 
 // ---------- shell
@@ -374,6 +401,7 @@ async function refresh() {
     tools = await api("/api/tools");
     renderTools();
     await renderPending();
+    await renderDeploys();
   } catch (e) { console.error(e); }
 }
 // link from the public dashboard: /#tool=<id> scrolls to that tool's card

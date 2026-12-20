@@ -10,7 +10,8 @@ toolhub/
   mcp/toolhub_mcp.py     MCP server so AI assistants can publish and test tools
   tools/<id>/tool.yaml   one folder per tool  <- your tools live here
   PUBLISHING.md          the packaging rules (give this to any AI)
-  pending/  versions/  runs/  inbox/    managed by the hub
+  pending/  versions/  runs/  inbox/  deployments/    managed by the hub
+  TOOLHUB_CHATGPT_INTEGRATION.md   connecting ChatGPT: deploy token, approval rules, MCP, owner checklist
 ```
 
 ## 1. Start the hub (Windows)
@@ -87,18 +88,21 @@ If Claude runs on a different machine than the hub, add `--hub http://<hub-ip>:8
 The DeepSeek website can't call outside tools. Use the DeepSeek API inside a local chat app that
 supports MCP (Open WebUI, LibreChat, Cherry Studio, ...) and add the same command with `--as deepseek`.
 
-### ChatGPT / claude.ai (cloud)
+### ChatGPT / claude.ai (cloud) - automatic deploys
 
-These connect from the internet, so the MCP server needs a public HTTPS address:
+See **`TOOLHUB_CHATGPT_INTEGRATION.md`** for the full setup and the owner checklist. In short:
 
-1. Run **`start-remote-mcp.bat`**. It prints a URL with a secret path, like
-   `http://localhost:8801/<secret>/mcp`. The secret is stored in config.yaml as `mcp_secret`.
-2. Expose port 8801 with a tunnel, without opening router ports, e.g.
-   `cloudflared tunnel --url http://localhost:8801` or `tailscale funnel 8801`.
-3. Add `https://<tunnel-host>/<secret>/mcp` as a custom connector / MCP server in ChatGPT or claude.ai.
+1. The hub creates a **scoped deploy token** `chatgpt-deploy` in config.yaml (separate from `admin_token`).
+   Its updates go live without Review when the `approval:` rules allow it (static tools and
+   `trusted_tools`); new tools, GUI tools and setup/dependency changes still wait in **Review**.
+2. Every deploy backs up the old version, installs, builds, runs a **health check** and **rolls back by
+   itself** if the check fails. The **Deploys** tab shows each one with its log.
+3. **`start-remote-mcp.bat`** serves MCP at `http://localhost:8801/<mcp_secret>/mcp`; a Cloudflare Tunnel
+   hostname (e.g. `mcp.<your-domain>`) points at it, with a Cloudflare Access bypass on the secret path only.
+4. **`verify-integration.bat --public`** checks the whole chain.
 
-Only the MCP endpoint is exposed; the dashboard stays on your LAN. The secret path is the key - treat
-the URL like a password. To rotate it, delete `mcp_secret` from config.yaml and restart.
+The secret path is the key - treat the URL like a password. To rotate it, delete `mcp_secret` from
+config.yaml and run `restart-mcp.bat`.
 
 ### Any other AI (no tools at all)
 
@@ -126,17 +130,32 @@ the `*` hostname on the Access application.
 `export-site.bat --upload` also uploads to the FTP account in `site.yaml` (password asked each time).
 Only public fields are exported, never `run`, `setup`, `env` or `inputs`.
 
+**`sync-site.bat`** (and ToolHub itself after a deploy, with `site_sync: {auto: true}` in config.yaml) syncs
+only tools marked `public: true` into the live `/tools/` page. It reads the live `registry.json` first and
+keeps every tool already listed, writes only inside `ftp.remote_dir` (a folder named `tools`), never deletes
+anything, and takes the FTP password only from the `TOOLHUB_FTP_PASSWORD` environment variable.
+`sync-site.bat --dry-run` shows what it would change.
+
 ## API (for scripts)
 
 Interactive docs at `http://<hub>:8800/api/docs`. Send a token as `X-Toolhub-Token` or `Authorization: Bearer`.
+Full reference with example payloads: `TOOLHUB_CHATGPT_INTEGRATION.md`.
 
 | Endpoint | Who |
 |---|---|
-| `POST /api/publish` (JSON) / `POST /api/publish/zip` | admin, AI |
+| `POST /api/publish` (JSON) / `POST /api/publish/zip` | admin, AI, deploy token (`publish`) |
+| `GET /api/submissions/{pending_id}` | anyone on LAN |
 | `POST /api/pending/{id}/approve` / `reject` | admin |
-| `POST /api/tools/{id}/run` | admin, AI (approved tools) |
+| `POST /api/tools/{id}/run` | admin, AI, deploy token (`run`; approved tools) |
+| `POST /api/tools/{id}/rollback` | admin, deploy token (`rollback`) |
+| `GET /api/tools/{id}/health` | admin, AI, deploy token (`run`) |
+| `GET /api/status`, `GET /api/health`, `GET /api/deployments[/{id}]` | anyone on LAN |
+| `POST /api/sync` | admin, deploy token (`sync`) |
 | `GET /api/runs/{id}` / `GET /api/runs/{id}/out/{file}` | anyone on LAN |
 | `POST /api/tools/{id}/restore`, `DELETE /api/tools/{id}` | admin |
+
+Tests: `.venv\Scripts\python -m pip install pytest pyftpdlib pyopenssl`, then
+`.venv\Scripts\python -m pytest tests -q` (works on a temporary copy; your tools are not touched).
 
 ## Notes and limits
 
