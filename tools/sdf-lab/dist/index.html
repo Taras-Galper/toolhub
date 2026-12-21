@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SDF photoreal lab</title>
-<meta name="claude:search" content="A live raymarched signed distance field scene rendered with Three.js: a brushed steel sheet metal bracket, a glazed ceramic sphere and a gold blob melting into a box, on a concrete floor under a sky. Import GLB, OBJ or STL models, click a part to move, turn or swap its material from a PBR library or your own texture sets. Toggles switch PBR shading, soft shadows, ambient occlusion, reflections, tone mapping, accumulation and full path tracing on and off so you can compare, and you can light it with your own HDRI sky file. Drag to orbit, right-drag to pan, scroll to zoom, double-click to centre. Shader demo, raymarcher, sphere tracing playground.">
+<meta name="claude:search" content="A live raymarched signed distance field scene rendered with Three.js: a brushed steel sheet metal bracket, a glazed ceramic sphere and a gold blob melting into a box, on a concrete floor under a sky. Import several GLB, OBJ or STL models side by side, click one to move, turn or scale it, click again to move one of its parts, and swap materials from a PBR library or your own texture sets. Toggles switch PBR shading, soft shadows, ambient occlusion, reflections, tone mapping, accumulation and full path tracing on and off so you can compare, and you can light it with your own HDRI sky file. Drag to orbit, right-drag to pan, scroll to zoom, double-click to centre. Shader demo, raymarcher, sphere tracing playground.">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -987,17 +987,17 @@ function slotFromMaterial(mt, hasUV) {
   return m;
 }
 
+/* the scene holds any number of models; each keeps its own triangles, parts and material slots,
+   and compose() joins them into one mesh. Positions are in scene units: the first model's file units. */
 function importObject(root, name) {
   root.updateMatrixWorld(true);
   const tris = [], slots = [], slotOf = new Map(), objs = [];
-  let hasUVAll = true;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   root.traverse(o => {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     if (!g.attributes.normal) { g = g === o.geometry ? g.clone() : g; g.computeVertexNormals(); }
     const pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
-    if (!ua) hasUVAll = false;
     nm.getNormalMatrix(o.matrixWorld);
     const oi = objs.length; objs.push({ name: o.name || (o.parent && o.parent.name) || 'Part' });
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -1005,10 +1005,7 @@ function importObject(root, name) {
     for (const gr of groups) {
       const mt = mats[gr.materialIndex] || mats[0];
       let si = slotOf.get(mt);
-      if (si === undefined) {
-        if (slots.length >= MAX_SLOTS) si = MAX_SLOTS - 1;
-        else { si = slots.length; slotOf.set(mt, si); const nm0 = (mt && mt.name) || (o.name ? o.name : 'Part'); slots.push({ name: nm0, mt, hasUV: !!ua }); }
-      }
+      if (si === undefined) { si = slots.length; slotOf.set(mt, si); slots.push({ name: (mt && mt.name) || o.name || 'Part', mt, hasUV: !!ua }); }
       const end = Math.min(gr.start + gr.count, pa.count);
       for (let i = gr.start; i + 2 < end; i += 3) {
         const t = { p: [], n: [], uv: [], slot: si, obj: oi };
@@ -1022,39 +1019,63 @@ function importObject(root, name) {
     }
   });
   if (!tris.length) { showErr('No triangles found in ' + name); return; }
-  const n = tris.length, pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), uv = new Float32Array(n * 6), slot = new Float32Array(n), obj = new Int32Array(n);
-  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  tris.forEach((t, i) => { pos.set(t.p, i * 9); nrm.set(t.n, i * 9); uv.set(t.uv, i * 6); slot[i] = t.slot; obj[i] = t.obj;
+  const n = tris.length, pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), uv = new Float32Array(n * 6), slot = new Int32Array(n), part = new Int32Array(n);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  tris.forEach((t, i) => { pos.set(t.p, i * 9); nrm.set(t.n, i * 9); uv.set(t.uv, i * 6); slot[i] = t.slot; part[i] = t.obj;
     for (let k = 0; k < 9; k++) { const a = k % 3; lo[a] = Math.min(lo[a], t.p[k]); hi[a] = Math.max(hi[a], t.p[k]); } });
+  const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, first = !model;
+  const D = first ? size : model.maxDim;
+  const k = first || (size / D > 0.05 && size / D < 20) ? 1 : D / size;    // keep the file's units unless they are far off the scene's (mm next to m)
+  /* home: bottom centre on the floor; a later model stands beside the ones already there */
+  const ox = first ? 0 : model.hi[0] + 0.15 * D + (hi[0] - lo[0]) * k / 2, oz = first ? 0 : (model.lo[2] + model.hi[2]) / 2;
   const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
-  for (let i = 0; i < n * 9; i += 3) { pos[i] -= cx; pos[i + 1] -= lo[1]; pos[i + 2] -= cz; }   // origin at bottom centre
-  const maxDim = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
-  /* parts (the file's meshes): name, pivot at their own centre, move / turn */
-  const pn = new Map();
-  const parts = objs.map((o, j) => { let nm = o.name, k = pn.get(nm) || 0; pn.set(nm, k + 1); if (k) nm += ' ' + (k + 1);
-    return { name: nm, c: [0, 0, 0], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity], t: [0, 0, 0], r: [0, 0, 0] }; });
-  for (let i = 0; i < n * 9; i += 3) { const p = parts[obj[(i / 9) | 0]]; for (let a = 0; a < 3; a++) { p.lo[a] = Math.min(p.lo[a], pos[i + a]); p.hi[a] = Math.max(p.hi[a], pos[i + a]); } }
+  for (let i = 0; i < n * 9; i += 3) { pos[i] = (pos[i] - cx) * k + ox; pos[i + 1] = (pos[i + 1] - lo[1]) * k; pos[i + 2] = (pos[i + 2] - cz) * k + oz; }
+  const uniq = (nm0, taken) => { let s = nm0; for (let j = 2; taken.includes(s); j++) s = nm0 + ' ' + j; taken.push(s); return s; };
+  const pn = [], sn = first ? [] : model.slots.map(s => s.name);
+  const parts = objs.map(o => ({ name: uniq(o.name, pn), c: [0, 0, 0], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity], t: [0, 0, 0], r: [0, 0, 0] }));
+  for (let i = 0; i < n * 9; i += 3) { const p = parts[part[(i / 9) | 0]]; for (let a = 0; a < 3; a++) { p.lo[a] = Math.min(p.lo[a], pos[i + a]); p.hi[a] = Math.max(p.hi[a], pos[i + a]); } }
   parts.forEach(p => { p.c = [0, 1, 2].map(a => (p.lo[a] + p.hi[a]) / 2); });
-  const u = traceMat.uniforms;
-  const names = new Map();
-  model = { name, src: { pos, nrm, uv, slot, obj }, parts, maxDim, base: 1 / maxDim, h: (hi[1] - lo[1]) / maxDim, tris: n, slots: slots.map(s => {
-    let nmx = s.name, k = names.get(nmx) || 0; names.set(nmx, k + 1); if (k) nmx += ' ' + (k + 1);
-    const orig = slotFromMaterial(s.mt, s.hasUV);
-    return { name: nmx, orig, cur: clone(orig), libName: 'Original' };
-  }) };
-  model.eps = maxDim * 1e-5;
-  uploadMesh(pos, nrm);
-  selPart = -1; refreshPartObjList(); selectPart(-1);
-  groupSimilar(model.slots);
-  P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
-  mf.open();
-  frameView((hi[1] - lo[1]) / maxDim * P.size);
-  u.uHasMesh.value = 1;
+  const ob = { name: uniq(name, first ? [] : model.objs.map(o => o.name)), pos, nrm, uv, slot, part, parts,
+    slots: slots.map(s => { const orig = slotFromMaterial(s.mt, s.hasUV); return { name: uniq(s.name, sn), orig, cur: clone(orig), libName: 'Original' }; }),
+    b: [ox, 0, oz], c: [ox, (hi[1] - lo[1]) * k / 2, oz], t: [0, 0, 0], r: [0, 0, 0], s: 1 };
+  if (first) { model = { objs: [], maxDim: D, base: 1 / D, eps: D * 1e-5 }; P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0; mf.open(); }
+  model.objs.push(ob);
+  compose();
+  traceMat.uniforms.uHasMesh.value = 1;
+  select(first ? -1 : model.objs.length - 1, -1);       // an added model comes in picked, ready to place
+  frameAll();
   selectSlot(-1);
   refreshPartList();
-  commitMaterials();
   gui.controllersRecursive().forEach(c => c.updateDisplay());
   setInfo();
+}
+/* join the models into one mesh: global slot and part numbers, then transform and upload */
+function compose() {
+  const O = model.objs, n = O.reduce((a, o) => a + o.slot.length, 0);
+  const pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), uv = new Float32Array(n * 6), slot = new Float32Array(n), obj = new Int32Array(n);
+  model.parts = []; model.slots = [];
+  let t0 = 0;
+  O.forEach((o, oi) => {
+    const sb = model.slots.length, pb = model.parts.length;
+    model.slots.push(...o.slots); o.parts.forEach(p => { p.o = oi; model.parts.push(p); });
+    pos.set(o.pos, t0 * 9); nrm.set(o.nrm, t0 * 9); uv.set(o.uv, t0 * 6);
+    for (let i = 0; i < o.slot.length; i++) { slot[t0 + i] = Math.min(MAX_SLOTS - 1, sb + o.slot[i]); obj[t0 + i] = pb + o.part[i]; }
+    t0 += o.slot.length;
+  });
+  model.src = { pos, nrm, uv, slot, obj }; model.tris = n;
+  model.name = O.length === 1 ? O[0].name : O.length + ' models';
+  groupSimilar(model.slots);
+  rebuildParts();
+}
+function removeModel(oi) {
+  if (!model || oi < 0 || oi >= model.objs.length) return;
+  model.objs.splice(oi, 1);
+  sel = -1; traceMat.uniforms.uSel.value = -1;
+  if (!model.objs.length) { model = null; traceMat.uniforms.uHasMesh.value = 0; P.demo = true; mf.close(); }
+  else compose();
+  select(-1, -1); selectSlot(-1); refreshPartList();
+  gui.controllersRecursive().forEach(c => c.updateDisplay());
+  setInfo(); reset();
 }
 
 /* pack triangles into the BVH and the shader's textures; parts keep their shading mode */
@@ -1072,16 +1093,28 @@ function uploadMesh(pos, nrm) {
   for (let k = 0; k < n; k++) for (let c = 0; c < 9; c++) model.origN[k * 9 + c] = packed.triTex.data[k * 32 + 12 + Math.floor(c / 3) * 4 + c % 3];
   model.slots.forEach(sl => { sl.shaded = 'Model'; });
 }
-/* move / turn parts: transform their triangles about each part's centre and rebuild the BVH */
+/* move / turn / scale: each model about its centre (scaled from its base), each part about its own centre
+   inside its model; transform the triangles and rebuild the BVH */
+const eul = r => new THREE.Euler(...r.map(d => d * Math.PI / 180), 'XYZ');
+const quat = r => new THREE.Quaternion().setFromEuler(eul(r));
+const T4 = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+function pivot(o) { return [o.c[0], o.b[1] + (o.c[1] - o.b[1]) * o.s, o.c[2]]; }        // the model's centre after scaling
+function objMat(o) {
+  const D = model.maxDim, q = pivot(o);
+  return T4(q[0] + o.t[0] * D, q[1] + o.t[1] * D, q[2] + o.t[2] * D).multiply(new THREE.Matrix4().makeRotationFromEuler(eul(o.r))).multiply(T4(-q[0], -q[1], -q[2]))
+    .multiply(T4(...o.b)).multiply(new THREE.Matrix4().makeScale(o.s, o.s, o.s)).multiply(T4(-o.b[0], -o.b[1], -o.b[2]));
+}
+const moved = x => x.t.some(v => v) || x.r.some(v => v) || (x.s !== undefined && x.s !== 1);
 function rebuildParts() {
   if (!model) return;
-  const s = model.src, pos = Float32Array.from(s.pos), nrm = Float32Array.from(s.nrm), v = new THREE.Vector3();
+  const s = model.src, D = model.maxDim, pos = Float32Array.from(s.pos), nrm = Float32Array.from(s.nrm), v = new THREE.Vector3();
+  const om = model.objs.map(o => moved(o) ? objMat(o) : null);
   const xf = model.parts.map(p => {
-    if (!p.t.some(x => x) && !p.r.some(x => x)) return null;
-    const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...p.r.map(d => d * Math.PI / 180), 'XYZ'));
-    const M = new THREE.Matrix4().makeTranslation(p.c[0] + p.t[0] * model.maxDim, p.c[1] + p.t[1] * model.maxDim, p.c[2] + p.t[2] * model.maxDim)
-      .multiply(R).multiply(new THREE.Matrix4().makeTranslation(-p.c[0], -p.c[1], -p.c[2]));
-    return { M, N: new THREE.Matrix3().setFromMatrix4(R) };
+    const o = model.objs[p.o];
+    if (!moved(p) && !om[p.o]) return null;
+    const M = om[p.o] ? om[p.o].clone() : new THREE.Matrix4();
+    if (moved(p)) M.multiply(T4(p.c[0] + p.t[0] * D, p.c[1] + p.t[1] * D, p.c[2] + p.t[2] * D)).multiply(new THREE.Matrix4().makeRotationFromEuler(eul(p.r))).multiply(T4(-p.c[0], -p.c[1], -p.c[2]));
+    return { M, N: new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(quat(o.r).multiply(quat(p.r)))) };
   });
   if (xf.some(x => x)) for (let i = 0; i < model.tris; i++) {
     const x = xf[s.obj[i]]; if (!x) continue;
@@ -1090,6 +1123,9 @@ function rebuildParts() {
       v.fromArray(nrm, i * 9 + c).applyMatrix3(x.N).toArray(nrm, i * 9 + c);
     }
   }
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i++) { const a = i % 3; if (pos[i] < lo[a]) lo[a] = pos[i]; if (pos[i] > hi[a]) hi[a] = pos[i]; }
+  model.lo = lo; model.hi = hi; model.h = (hi[1] - Math.min(0, lo[1])) / D;
   uploadMesh(pos, nrm);
   commitMaterials();
   reset();
@@ -1268,25 +1304,35 @@ gizmoScene.add(proxy);
 const gizmo = THREE.TransformControls ? new THREE.TransformControls(gizmoCam, renderer.domElement) : null;
 if (gizmo) { gizmo.setSize(1.3); gizmoScene.add(gizmo); gizmo.addEventListener('objectChange', fromProxy); }
 const qTurn = () => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), P.turn * Math.PI / 180);
-function toProxy() {                       // place the gizmo on the selected part
-  const p = model.parts[selPart];
-  proxy.position.set(p.c[0] + p.t[0] * model.maxDim, p.c[1] + p.t[1] * model.maxDim, p.c[2] + p.t[2] * model.maxDim).applyMatrix4(modelMatrix().m);
-  proxy.quaternion.copy(qTurn()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.r.map(d => d * Math.PI / 180), 'XYZ')));
+const picked = () => !model ? null : selPart >= 0 ? model.parts[selPart] : selObj >= 0 ? model.objs[selObj] : null;
+function toProxy() {                       // place the gizmo on the picked model or part
+  const D = model.maxDim, M = modelMatrix().m, q = qTurn();
+  if (selPart >= 0) {
+    const p = model.parts[selPart], o = model.objs[p.o];
+    proxy.position.set(p.c[0] + p.t[0] * D, p.c[1] + p.t[1] * D, p.c[2] + p.t[2] * D).applyMatrix4(objMat(o)).applyMatrix4(M);
+    proxy.quaternion.copy(q.multiply(quat(o.r)).multiply(quat(p.r)));
+  } else {
+    const o = model.objs[selObj], c = pivot(o);
+    proxy.position.set(c[0] + o.t[0] * D, c[1] + o.t[1] * D, c[2] + o.t[2] * D).applyMatrix4(M);
+    proxy.quaternion.copy(q.multiply(quat(o.r)));
+  }
 }
-function fromProxy() {                     // the gizmo moved: write it back to the part
-  if (!model || selPart < 0) return;
-  const p = model.parts[selPart], m = proxy.position.clone().applyMatrix4(modelMatrix().m.invert());
-  for (let a = 0; a < 3; a++) p.t[a] = (m.getComponent(a) - p.c[a]) / model.maxDim;
-  const e = new THREE.Euler().setFromQuaternion(qTurn().invert().multiply(proxy.quaternion), 'XYZ');
-  p.r = [e.x, e.y, e.z].map(v => Math.round(v * 1800 / Math.PI) / 10);
-  syncPart(true); queueRebuild();
+function fromProxy() {                     // the gizmo moved: write it back
+  const x = picked(); if (!x) return;
+  const D = model.maxDim, w = proxy.position.clone().applyMatrix4(modelMatrix().m.invert()), q0 = qTurn();
+  let c = x.c;
+  if (selPart >= 0) { const o = model.objs[x.o]; w.applyMatrix4(objMat(o).invert()); q0.multiply(quat(o.r)); } else c = pivot(x);
+  for (let a = 0; a < 3; a++) x.t[a] = (w.getComponent(a) - c[a]) / D;
+  const e = new THREE.Euler().setFromQuaternion(q0.invert().multiply(proxy.quaternion), 'XYZ');
+  x.r = [e.x, e.y, e.z].map(v => Math.round(v * 1800 / Math.PI) / 10);
+  syncPart(); queueRebuild();
 }
 function drawGizmo() {
   if (!gizmo || !gizmo.object) return;
   const u = traceMat.uniforms;
   gizmoCam.aspect = cv.clientWidth / cv.clientHeight; gizmoCam.updateProjectionMatrix();
   gizmoCam.position.copy(u.uCamPos.value); gizmoCam.lookAt(u.uCamTarget.value); gizmoCam.updateMatrixWorld();
-  if (!gizmo.dragging && model && selPart >= 0) toProxy();
+  if (!gizmo.dragging && picked()) toProxy();
   renderer.autoClear = false; renderer.render(gizmoScene, gizmoCam); renderer.autoClear = true;
 }
 addEventListener('keydown', e => {
@@ -1302,7 +1348,7 @@ cv.addEventListener('pointerdown', e => {
   if (onGizmo) return;
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   downAt = { x: e.clientX, y: e.clientY }; panning = e.button === 1 || e.button === 2 || e.shiftKey;
-  dragging = e.altKey && e.button === 0 && model && selPart >= 0;
+  dragging = e.altKey && e.button === 0 && !!picked();
   if (e.button === 1) e.preventDefault();
 });
 cv.addEventListener('pointerup', e => {
@@ -1335,17 +1381,27 @@ cv.addEventListener('pointermove', e => {
   }
 });
 cv.addEventListener('wheel', e => { e.preventDefault(); orb.dist = Math.min(30, Math.max(0.6, orb.dist * Math.exp(e.deltaY * 0.001))); reset(); }, { passive: false });
-function dragPart(dx, dy) {              // Alt + drag: slide the selected part along the floor
+function dragPart(dx, dy) {              // Alt + drag: slide the picked model or part along the floor
+  const x = picked(); if (!x) return;
   const { uu, ww } = camBasis(), k = orb.dist / (1.9 * cv.clientHeight);
   const right = new THREE.Vector3(uu.x, 0, uu.z).normalize(), fwd = new THREE.Vector3(ww.x, 0, ww.z).normalize();
   const d = right.multiplyScalar(dx * k).addScaledVector(fwd, -dy * k);          // world units
   d.applyAxisAngle(new THREE.Vector3(0, 1, 0), -P.turn * Math.PI / 180).multiplyScalar(1 / (model.base * P.size * model.maxDim));
-  const p = model.parts[selPart]; p.t[0] += d.x; p.t[2] += d.z;
+  if (selPart >= 0) { const o = model.objs[x.o]; d.applyQuaternion(quat(o.r).invert()).multiplyScalar(1 / o.s); }
+  x.t[0] += d.x; x.t[1] += d.y; x.t[2] += d.z;
   syncPart(); queueRebuild();
 }
-function frameView(h = 1.22) {           // look at the model (or the demo) from the default angle
+function frameView(h = 1.22) {           // look at the demo from the default angle
   traceMat.uniforms.uCamTarget.value.set(0, Math.max(0.3, h * 0.45), 0.1);
   Object.assign(orb, { yaw: 0.42, pitch: 0.2, dist: Math.max(3, 2.7 * P.size) });
+  reset();
+}
+function frameAll() {                    // look at every model from the default angle
+  if (!model || P.demo) return frameView();
+  const b = new THREE.Box3(new THREE.Vector3(...model.lo), new THREE.Vector3(...model.hi)).applyMatrix4(modelMatrix().m);
+  const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+  traceMat.uniforms.uCamTarget.value.set(c.x, Math.max(0.3, b.max.y * 0.45), c.z);
+  Object.assign(orb, { yaw: 0.42, pitch: 0.2, dist: Math.min(30, Math.max(3, r * 3.1)) });
   reset();
 }
 function camBasis() {
@@ -1366,11 +1422,13 @@ function meshHit(ro, rd) {             // world-space point and part under a ray
   const h = MeshLib.raycast(model.packed, [o.x, o.y, o.z], [d.x, d.y, d.z]);
   return h ? { p: o.addScaledVector(d, h.t).applyMatrix4(M), slot: h.slot, part: model.triPart[h.tri] } : null;
 }
-function pick(e) {
+function pick(e) {                     // with several models: first click picks the model, the next one a part of it
   if (!model) return;
   const { ro, rd } = rayAt(e), h = meshHit(ro, rd);
   selectSlot(h ? h.slot : -1);
-  selectPart(h ? h.part : -1);
+  if (!h) return select(-1, -1);
+  const o = model.parts[h.part].o;
+  if (model.objs.length > 1 && o !== selObj) select(o, -1); else select(o, h.part);
 }
 cv.addEventListener('dblclick', e => {
   if (gizmo && gizmo.axis !== null) return;
@@ -1391,42 +1449,50 @@ const mdl = gui.addFolder('Model');
 const pickModel = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj,.stl,.mtl,.bin,image/*', multiple: true });
 pickModel.addEventListener('change', () => { pickModel.files.length && handleFiles(pickModel.files); pickModel.value = ''; });
 mdl.add({ f: () => pickModel.click() }, 'f').name('Load model');
-mdl.add(P, 'size', 0.2, 12, 0.05).name('Size').onChange(onC);
-mdl.add(P, 'turn', -180, 180, 1).name('Turn').onChange(onC);
-mdl.add(P, 'moveX', -6, 6, 0.01).name('Move X').onChange(onC);
-mdl.add(P, 'moveZ', -6, 6, 0.01).name('Move Z').onChange(onC);
-mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
-/* one part of the model: click it (or pick it here), then move / turn it; Alt + drag slides it on the floor */
-const partF = mdl.addFolder('Part');
-const pu = { part: '', mx: 0, my: 0, mz: 0, rx: 0, ry: 0, rz: 0 };
-let selPart = -1, partList;
+/* pick a model (or click it), then a part of it (or click again); the gizmo, sliders and Alt + drag move what is picked */
+const pu = { model: '', part: '', mx: 0, my: 0, mz: 0, rx: 0, ry: 0, rz: 0, s: 1 };
+let selObj = -1, selPart = -1, modelList, partList, scaleCtl;
+const WHOLE = 'Whole model';
 const partCtls = [];
-function selectPart(j) {
-  selPart = model && j >= 0 && j < model.parts.length ? j : -1;
-  if (selPart >= 0) partF.open();
-  if (gizmo) { if (selPart >= 0) { toProxy(); gizmo.attach(proxy); } else gizmo.detach(); }
-  syncPart();
+modelList = mdl.add(pu, 'model', ['']).name('Model');
+partList = mdl.add(pu, 'part', ['']).name('Part');
+const removeCtl = mdl.add({ x: () => removeModel(selObj) }, 'x').name('Remove model');
+mdl.add(P, 'size', 0.2, 12, 0.05).name('Size').onChange(onC);
+mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
+const partF = mdl.addFolder('Move and rotate');
+function select(oi, pj) {
+  selObj = model && oi >= 0 && oi < model.objs.length ? oi : -1;
+  selPart = selObj >= 0 && pj >= 0 && model.parts[pj] && model.parts[pj].o === selObj ? pj : -1;
+  if (selObj >= 0) partF.open();
+  if (gizmo) { if (selObj >= 0) { toProxy(); gizmo.attach(proxy); } else gizmo.detach(); }
+  refreshPartObjList();
 }
 function syncPart() {
-  const p = selPart >= 0 ? model.parts[selPart] : null;
-  pu.part = p ? p.name : '';
-  if (p) Object.assign(pu, { mx: p.t[0], my: p.t[1], mz: p.t[2], rx: p.r[0], ry: p.r[1], rz: p.r[2] });
-  partList.updateDisplay();
-  partCtls.forEach(c => { c.updateDisplay(); p ? c.enable() : c.disable(); });
+  const x = picked();
+  pu.model = selObj >= 0 ? model.objs[selObj].name : '';
+  pu.part = selPart >= 0 ? model.parts[selPart].name : selObj >= 0 ? WHOLE : '';
+  if (x) Object.assign(pu, { mx: x.t[0], my: x.t[1], mz: x.t[2], rx: x.r[0], ry: x.r[1], rz: x.r[2], s: x.s || 1 });
+  [modelList, partList].forEach(c => c.updateDisplay());
+  partCtls.forEach(c => { c.updateDisplay(); x ? c.enable() : c.disable(); });
+  selObj >= 0 && selPart < 0 ? scaleCtl.enable() : scaleCtl.disable();
+  selObj >= 0 ? removeCtl.enable() : removeCtl.disable();
 }
 function refreshPartObjList() {
-  partList = partList.options(['', ...(model ? model.parts.map(p => p.name) : [])]).name('Part')
-    .onChange(v => selectPart(model ? model.parts.findIndex(p => p.name === v) : -1));
+  const objs = model ? model.objs : [];
+  modelList = modelList.options(['', ...objs.map(o => o.name)]).name('Model').onChange(v => select(objs.findIndex(o => o.name === v), -1));
+  const mine = selObj >= 0 ? model.parts.filter(p => p.o === selObj) : [];
+  partList = partList.options(selObj >= 0 ? [WHOLE, ...mine.map(p => p.name)] : ['']).name('Part')
+    .onChange(v => select(selObj, model.parts.findIndex(p => p.o === selObj && p.name === v)));
   syncPart();
 }
-partList = partF.add(pu, 'part', ['']).name('Part');
-const partEdit = (i, k) => v => { if (selPart < 0) return; model.parts[selPart][k][i] = v; queueRebuild(); };
-[['mx', 'Move X', 0, 't'], ['my', 'Move Y', 1, 't'], ['mz', 'Move Z', 2, 't']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -1.5, 1.5, 0.001).name(nm).onChange(partEdit(i, k))));
+const partEdit = (i, k) => v => { const x = picked(); if (!x) return; x[k][i] = v; queueRebuild(); };
+[['mx', 'Move X', 0, 't'], ['my', 'Move Y', 1, 't'], ['mz', 'Move Z', 2, 't']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -3, 3, 0.001).name(nm).onChange(partEdit(i, k))));
 [['rx', 'Rotate X', 0, 'r'], ['ry', 'Rotate Y', 1, 'r'], ['rz', 'Rotate Z', 2, 'r']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -180, 180, 1).name(nm).onChange(partEdit(i, k))));
-partCtls.push(partF.add({ z: () => { if (selPart < 0) return; const p = model.parts[selPart]; p.t = [0, 0, 0]; p.r = [0, 0, 0]; syncPart(); queueRebuild(); } }, 'z').name('Reset part'));
+scaleCtl = partF.add(pu, 's', 0.05, 10, 0.01).name('Scale').onChange(v => { if (selObj < 0 || selPart >= 0) return; model.objs[selObj].s = v; queueRebuild(); });
 gizmoCtl = partF.add(ui2, 'gizmo', ['Move', 'Rotate']).name('Gizmo').onChange(v => gizmo && gizmo.setMode(v === 'Move' ? 'translate' : 'rotate'));
+partCtls.push(partF.add({ z: () => { const x = picked(); if (!x) return; x.t = [0, 0, 0]; x.r = [0, 0, 0]; if (selPart < 0) x.s = 1; syncPart(); queueRebuild(); } }, 'z').name('Reset'));
 partF.close();
-syncPart();
+refreshPartObjList();
 
 const hd = gui.addFolder('HDRI');
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.hdr' });
@@ -1564,7 +1630,7 @@ async function loadHDR(file) {
   setInfo(); shown = -1;
 }
 const ca = gui.addFolder('Camera');
-ca.add({ v: () => frameView(model && !P.demo ? model.h * P.size : 1.22) }, 'v').name('Reset view');
+ca.add({ v: () => frameAll() }, 'v').name('Reset view');
 ca.add(P, 'exposure', 0.2, 3, 0.01).name('Exposure');
 ca.add(P, 'aperture', 0.005, 0.25, 0.005).name('Aperture').onChange(onC);
 ca.add(P, 'view', Object.keys(VIEWS)).name('View').onChange(onC);
@@ -1639,7 +1705,10 @@ function loop() {
   drawGizmo();
   if (shown !== frame) { shown = frame; spp.textContent = acc ? `${frame} / ${P.samples}` : ''; }
 }
-addEventListener('keydown', e => { if (e.key === 'Escape') { selectSlot(-1); selectPart(-1); } });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { selectSlot(-1); select(-1, -1); }
+  if (e.key === 'Delete' && e.target.tagName !== 'INPUT' && selObj >= 0 && selPart < 0) removeModel(selObj);
+});
 addEventListener('resize', resize);
 resize();
 loop();
@@ -1647,6 +1716,7 @@ loop();
 /* small API so scripts and agents can drive the lab */
 window.sdfLab = {
   params: P, library: () => LIB.map(m => m.name), parts: () => model ? model.slots.map(s => ({ name: s.name, material: s.libName })) : [],
+  models: () => model ? model.objs.map(o => o.name) : [], removeModel: name => removeModel(model ? model.objs.findIndex(o => o.name === name) : -1),
   loadFile: f => handleFiles([f]), importObject, select: name => selectSlot(model ? model.slots.findIndex(s => s.name === name) : -1),
   assign: (part, material) => { const i = model ? model.slots.findIndex(s => s.name === part) : -1; if (i >= 0) assign(i, material); },
   reset
