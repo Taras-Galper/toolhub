@@ -875,7 +875,7 @@ const linToHex = a => '#' + a.map(v => Math.round(Math.min(1, Math.max(0, linToS
    ns normal strength (negative flips green), box mapping,
    maps A colour / R roughness / M metalness / N normal (image sources or null) with on-off flags use{A,R,M,N},
    uv transform {ou, ov offset, rot degrees, flip V, ru, rv repeat} */
-const mat = o => Object.assign({ c: [0.8, 0.8, 0.8], r: 0.5, m: 0, pat: 0, c2: [0, 0, 0], s: 1, ns: 1, box: 1,
+const mat = o => Object.assign({ c: [0.8, 0.8, 0.8], r: 0.5, m: 0, pat: 0, c2: [0, 0, 0], s: 1, ns: 1, box: 1, shade: 'Model',
   A: null, R: null, M: null, N: null, use: { A: true, R: true, M: true, N: true }, uv: { ou: 0, ov: 0, rot: 0, flip: false, ru: 1, rv: 1 } }, o);
 const LIB = [
   mat({ name: 'Gold', c: [1.0, 0.766, 0.336], r: 0.18, m: 1 }),
@@ -964,6 +964,7 @@ function commitMaterials() {
       u.ou, u.ov, u.rot * Math.PI / 180, u.flip ? 1 : 0, u.ru, u.rv, hl.includes(i) && P.highlight ? 1 : 0, 0], o);
   });
   matTex.needsUpdate = true;
+  model.slots.forEach((s, i) => { if (s.cur.shade !== s.shaded) { applyShading(i, s.cur.shade); s.shaded = s.cur.shade; } });
   reset();
 }
 
@@ -1037,6 +1038,9 @@ function importObject(root, name) {
     const orig = slotFromMaterial(s.mt, s.hasUV);
     return { name: nmx, orig, cur: clone(orig), libName: 'Original' };
   }) };
+  model.origN = new Float32Array(n * 9); model.eps = maxDim * 1e-5;
+  for (let k = 0; k < n; k++) for (let c = 0; c < 9; c++) model.origN[k * 9 + c] = packed.triTex.data[k * 32 + 12 + Math.floor(c / 3) * 4 + c % 3];
+  model.slots.forEach(s => { s.shaded = 'Model'; });
   groupSimilar(model.slots);
   P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
   frameView((hi[1] - lo[1]) / maxDim * P.size);
@@ -1063,6 +1067,32 @@ const linked = () => !model || sel < 0 ? [] : ui.similar ? model.slots[sel].simi
 function changed() {
   if (model && sel >= 0 && ui.similar) { const src = model.slots[sel]; for (const j of src.similar) if (j !== sel) { model.slots[j].cur = clone(src.cur); model.slots[j].libName = src.libName; } }
   commitMaterials();
+}
+
+/* shading normals of one part: the model's own, smoothed by angle (40°, welded by position), or flat */
+function applyShading(i, mode) {
+  const T = model.packed.triTex.data, O = model.origN, n = model.tris, tris = [];
+  for (let k = 0; k < n; k++) if (T[k * 32 + 3] === i) tris.push(k);
+  const setN = (k, c, x, y, z) => { const o = k * 32 + 12 + c * 4; T[o] = x; T[o + 1] = y; T[o + 2] = z; };
+  const face = k => { const q = k * 32, ax = T[q + 4] - T[q], ay = T[q + 5] - T[q + 1], az = T[q + 6] - T[q + 2], bx = T[q + 8] - T[q], by = T[q + 9] - T[q + 1], bz = T[q + 10] - T[q + 2];
+    return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]; };          // length = 2 x area
+  const unit = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  if (mode === 'Model') for (const k of tris) for (let c = 0; c < 3; c++) setN(k, c, O[k * 9 + c * 3], O[k * 9 + c * 3 + 1], O[k * 9 + c * 3 + 2]);
+  else if (mode === 'Flat') for (const k of tris) { const f = unit(face(k)); for (let c = 0; c < 3; c++) setN(k, c, f[0], f[1], f[2]); }
+  else {
+    const cosT = Math.cos(40 * Math.PI / 180), e = model.eps, at = new Map(), F = new Map();
+    const key = (k, c) => { const q = k * 32 + c * 4; return Math.round(T[q] / e) + ',' + Math.round(T[q + 1] / e) + ',' + Math.round(T[q + 2] / e); };
+    for (const k of tris) { F.set(k, face(k)); for (let c = 0; c < 3; c++) { const kk = key(k, c); if (!at.has(kk)) at.set(kk, []); at.get(kk).push(k); } }
+    for (const k of tris) {
+      const fu = unit(F.get(k));
+      for (let c = 0; c < 3; c++) {
+        let x = 0, y = 0, z = 0;
+        for (const j of at.get(key(k, c))) { const g = F.get(j), gu = unit(g); if (fu[0] * gu[0] + fu[1] * gu[1] + fu[2] * gu[2] >= cosT) { x += g[0]; y += g[1]; z += g[2]; } }
+        const u = unit([x, y, z]); setN(k, c, u[0], u[1], u[2]);
+      }
+    }
+  }
+  traceMat.uniforms.uTri.value.needsUpdate = true;
 }
 
 function modelMatrix() {
@@ -1271,7 +1301,7 @@ mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
 
 const mf = gui.addFolder('Materials');
 const ui = { similar: true, part: '', material: 'Original', colour: '#cccccc', rough: 0.5, metal: 0, scale: 1, box: true,
-  mapA: 'Off', mapR: 'Off', mapM: 'Off', mapN: 'Off', nstr: 1, flipG: false, rot: 0, ou: 0, ov: 0, flipV: false };
+  shade: 'Model', mapA: 'Off', mapR: 'Off', mapM: 'Off', mapN: 'Off', nstr: 1, flipG: false, rot: 0, ou: 0, ov: 0, flipV: false };
 let partCtl, matCtl, sel = -1;
 const editCtls = [], uvOnly = [];
 function refreshPartList() {
@@ -1288,7 +1318,7 @@ function syncEdit() {
   if (s) {
     const m = s.cur;
     Object.assign(ui, { material: s.libName, colour: linToHex(m.c), rough: m.r, metal: m.m, scale: m.s, box: !!m.box,
-      nstr: Math.abs(m.ns), flipG: m.ns < 0, rot: m.uv.rot, ou: m.uv.ou, ov: m.uv.ov, flipV: m.uv.flip });
+      shade: m.shade, nstr: Math.abs(m.ns), flipG: m.ns < 0, rot: m.uv.rot, ou: m.uv.ou, ov: m.uv.ov, flipV: m.uv.flip });
     for (const k of 'ARMN') ui['map' + k] = m[k] && m.use[k] ? 'On' : 'Off';
   }
   ui.part = s ? s.name : '';
@@ -1304,7 +1334,8 @@ function assign(i, name) {
   const s = model.slots[i];
   const src = name === 'Original' ? s.orig : LIB.find(m => m.name === name);
   if (!src) return;
-  s.cur = clone(src); s.libName = name;
+  const shade = s.cur.shade;
+  s.cur = clone(src); s.libName = name; s.cur.shade = shade;     // shading belongs to the part, not the material
   if (name !== 'Original' && !hasMaps(src)) s.cur.box = 1;
   if (ui.similar && i === sel) changed(); else commitMaterials();
   syncEdit();
@@ -1315,7 +1346,8 @@ matCtl = mf.add(ui, 'material', ['Original']).name('Material');
 editCtls.push(
   mf.addColor(ui, 'colour').name('Colour').onChange(edit('c', (m, v) => { m.c = hexToLin(v); })),
   mf.add(ui, 'rough', 0.02, 1, 0.01).name('Roughness').onChange(edit('r', (m, v) => { m.r = v; })),
-  mf.add(ui, 'metal', 0, 1, 0.01).name('Metalness').onChange(edit('m', (m, v) => { m.m = v; }))
+  mf.add(ui, 'metal', 0, 1, 0.01).name('Metalness').onChange(edit('m', (m, v) => { m.m = v; })),
+  mf.add(ui, 'shade', ['Model', 'Smooth', 'Flat']).name('Shading').onChange(edit('shade', (m, v) => { m.shade = v; }))
 );
 /* maps: switch each one off, or load a replacement image for it */
 const mapsF = mf.addFolder('Maps');
