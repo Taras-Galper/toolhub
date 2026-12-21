@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SDF photoreal lab</title>
-<meta name="claude:search" content="A live raymarched signed distance field scene rendered with Three.js: a brushed steel sheet metal bracket, a glazed ceramic sphere and a gold blob melting into a box, on a concrete floor under a sky. Import GLB, OBJ or STL models, click a part and swap its material from a PBR library or your own texture sets. Toggles switch PBR shading, soft shadows, ambient occlusion, reflections, tone mapping, accumulation and full path tracing on and off so you can compare, and you can light it with your own HDRI sky file. Drag to orbit, right-drag to pan, scroll to zoom, double-click to centre. Shader demo, raymarcher, sphere tracing playground.">
+<meta name="claude:search" content="A live raymarched signed distance field scene rendered with Three.js: a brushed steel sheet metal bracket, a glazed ceramic sphere and a gold blob melting into a box, on a concrete floor under a sky. Import GLB, OBJ or STL models, click a part to move, turn or swap its material from a PBR library or your own texture sets. Toggles switch PBR shading, soft shadows, ambient occlusion, reflections, tone mapping, accumulation and full path tracing on and off so you can compare, and you can light it with your own HDRI sky file. Drag to orbit, right-drag to pan, scroll to zoom, double-click to centre. Shader demo, raymarcher, sphere tracing playground.">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -988,7 +988,7 @@ function slotFromMaterial(mt, hasUV) {
 
 function importObject(root, name) {
   root.updateMatrixWorld(true);
-  const tris = [], slots = [], slotOf = new Map();
+  const tris = [], slots = [], slotOf = new Map(), objs = [];
   let hasUVAll = true;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   root.traverse(o => {
@@ -998,6 +998,7 @@ function importObject(root, name) {
     const pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
     if (!ua) hasUVAll = false;
     nm.getNormalMatrix(o.matrixWorld);
+    const oi = objs.length; objs.push({ name: o.name || (o.parent && o.parent.name) || 'Part' });
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const groups = g.groups.length ? g.groups : [{ start: 0, count: pa.count, materialIndex: 0 }];
     for (const gr of groups) {
@@ -1009,7 +1010,7 @@ function importObject(root, name) {
       }
       const end = Math.min(gr.start + gr.count, pa.count);
       for (let i = gr.start; i + 2 < end; i += 3) {
-        const t = { p: [], n: [], uv: [], slot: si };
+        const t = { p: [], n: [], uv: [], slot: si, obj: oi };
         for (let k = 0; k < 3; k++) {
           v.fromBufferAttribute(pa, i + k).applyMatrix4(o.matrixWorld); t.p.push(v.x, v.y, v.z);
           v.fromBufferAttribute(na, i + k).applyMatrix3(nm).normalize(); t.n.push(v.x, v.y, v.z);
@@ -1020,38 +1021,80 @@ function importObject(root, name) {
     }
   });
   if (!tris.length) { showErr('No triangles found in ' + name); return; }
-  const n = tris.length, pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), uv = new Float32Array(n * 6), slot = new Float32Array(n);
+  const n = tris.length, pos = new Float32Array(n * 9), nrm = new Float32Array(n * 9), uv = new Float32Array(n * 6), slot = new Float32Array(n), obj = new Int32Array(n);
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  tris.forEach((t, i) => { pos.set(t.p, i * 9); nrm.set(t.n, i * 9); uv.set(t.uv, i * 6); slot[i] = t.slot;
+  tris.forEach((t, i) => { pos.set(t.p, i * 9); nrm.set(t.n, i * 9); uv.set(t.uv, i * 6); slot[i] = t.slot; obj[i] = t.obj;
     for (let k = 0; k < 9; k++) { const a = k % 3; lo[a] = Math.min(lo[a], t.p[k]); hi[a] = Math.max(hi[a], t.p[k]); } });
   const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
   for (let i = 0; i < n * 9; i += 3) { pos[i] -= cx; pos[i + 1] -= lo[1]; pos[i + 2] -= cz; }   // origin at bottom centre
   const maxDim = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
-  const packed = MeshLib.pack({ pos, nrm, uv, slot });
+  /* parts (the file's meshes): name, pivot at their own centre, move / turn */
+  const pn = new Map();
+  const parts = objs.map((o, j) => { let nm = o.name, k = pn.get(nm) || 0; pn.set(nm, k + 1); if (k) nm += ' ' + (k + 1);
+    return { name: nm, c: [0, 0, 0], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity], t: [0, 0, 0], r: [0, 0, 0] }; });
+  for (let i = 0; i < n * 9; i += 3) { const p = parts[obj[(i / 9) | 0]]; for (let a = 0; a < 3; a++) { p.lo[a] = Math.min(p.lo[a], pos[i + a]); p.hi[a] = Math.max(p.hi[a], pos[i + a]); } }
+  parts.forEach(p => { p.c = [0, 1, 2].map(a => (p.lo[a] + p.hi[a]) / 2); });
   const u = traceMat.uniforms;
-  u.uBvh.value.dispose(); u.uTri.value.dispose();
-  u.uBvh.value = floatTex(packed.nodeTex.data, packed.nodeTex.w, packed.nodeTex.h);
-  u.uTri.value = floatTex(packed.triTex.data, packed.triTex.w, packed.triTex.h);
   const names = new Map();
-  model = { name, packed, base: 1 / maxDim, h: (hi[1] - lo[1]) / maxDim, tris: n, slots: slots.map(s => {
+  model = { name, src: { pos, nrm, uv, slot, obj }, parts, maxDim, base: 1 / maxDim, h: (hi[1] - lo[1]) / maxDim, tris: n, slots: slots.map(s => {
     let nmx = s.name, k = names.get(nmx) || 0; names.set(nmx, k + 1); if (k) nmx += ' ' + (k + 1);
     const orig = slotFromMaterial(s.mt, s.hasUV);
     return { name: nmx, orig, cur: clone(orig), libName: 'Original' };
   }) };
-  model.origN = new Float32Array(n * 9); model.eps = maxDim * 1e-5;
-  for (let k = 0; k < n; k++) for (let c = 0; c < 9; c++) model.origN[k * 9 + c] = packed.triTex.data[k * 32 + 12 + Math.floor(c / 3) * 4 + c % 3];
-  model.slots.forEach(s => { s.shaded = 'Model'; });
+  model.eps = maxDim * 1e-5;
+  uploadMesh(pos, nrm);
+  selPart = -1; refreshPartObjList();
   groupSimilar(model.slots);
   P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
   mf.open();
   frameView((hi[1] - lo[1]) / maxDim * P.size);
-  u.uHasMesh.value = 1; u.uNodes.value = packed.bvh.count;
+  u.uHasMesh.value = 1;
   selectSlot(-1);
   refreshPartList();
   commitMaterials();
   gui.controllersRecursive().forEach(c => c.updateDisplay());
   setInfo();
 }
+
+/* pack triangles into the BVH and the shader's textures; parts keep their shading mode */
+function uploadMesh(pos, nrm) {
+  const s = model.src, n = model.tris, u = traceMat.uniforms;
+  const packed = MeshLib.pack({ pos, nrm, uv: s.uv, slot: s.slot });
+  u.uBvh.value.dispose(); u.uTri.value.dispose();
+  u.uBvh.value = floatTex(packed.nodeTex.data, packed.nodeTex.w, packed.nodeTex.h);
+  u.uTri.value = floatTex(packed.triTex.data, packed.triTex.w, packed.triTex.h);
+  u.uNodes.value = packed.bvh.count;
+  model.packed = packed;
+  model.triPart = new Int32Array(n);
+  for (let k = 0; k < n; k++) model.triPart[k] = s.obj[packed.bvh.order[k]];
+  model.origN = new Float32Array(n * 9);
+  for (let k = 0; k < n; k++) for (let c = 0; c < 9; c++) model.origN[k * 9 + c] = packed.triTex.data[k * 32 + 12 + Math.floor(c / 3) * 4 + c % 3];
+  model.slots.forEach(sl => { sl.shaded = 'Model'; });
+}
+/* move / turn parts: transform their triangles about each part's centre and rebuild the BVH */
+function rebuildParts() {
+  if (!model) return;
+  const s = model.src, pos = Float32Array.from(s.pos), nrm = Float32Array.from(s.nrm), v = new THREE.Vector3();
+  const xf = model.parts.map(p => {
+    if (!p.t.some(x => x) && !p.r.some(x => x)) return null;
+    const R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...p.r.map(d => d * Math.PI / 180), 'XYZ'));
+    const M = new THREE.Matrix4().makeTranslation(p.c[0] + p.t[0] * model.maxDim, p.c[1] + p.t[1] * model.maxDim, p.c[2] + p.t[2] * model.maxDim)
+      .multiply(R).multiply(new THREE.Matrix4().makeTranslation(-p.c[0], -p.c[1], -p.c[2]));
+    return { M, N: new THREE.Matrix3().setFromMatrix4(R) };
+  });
+  if (xf.some(x => x)) for (let i = 0; i < model.tris; i++) {
+    const x = xf[s.obj[i]]; if (!x) continue;
+    for (let c = 0; c < 9; c += 3) {
+      v.fromArray(pos, i * 9 + c).applyMatrix4(x.M).toArray(pos, i * 9 + c);
+      v.fromArray(nrm, i * 9 + c).applyMatrix3(x.N).toArray(nrm, i * 9 + c);
+    }
+  }
+  uploadMesh(pos, nrm);
+  commitMaterials();
+  reset();
+}
+let rebuildQueued = false;
+const queueRebuild = () => { if (rebuildQueued) return; rebuildQueued = true; requestAnimationFrame(() => { rebuildQueued = false; rebuildParts(); }); };
 
 /* parts count as similar when they started with the same look (colour or texture, roughness, metalness)
    or the same material name apart from a number suffix (Wood, Wood.001, Wood_2) */
@@ -1213,12 +1256,13 @@ async function handleFiles(list) {
    left drag orbits, right / middle / Shift drag pans, wheel zooms, two fingers pan and pinch,
    click picks a part, double-click centres the view on the point under the cursor */
 const orb = { yaw: 0.42, pitch: 0.2, dist: 5.4 };
-const ptrs = new Map(); let pinch = 0, mid = null, downAt = null, panning = false;
+const ptrs = new Map(); let pinch = 0, mid = null, downAt = null, panning = false, dragging = false;
 const cv = renderer.domElement;
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   downAt = { x: e.clientX, y: e.clientY }; panning = e.button === 1 || e.button === 2 || e.shiftKey;
+  dragging = e.altKey && e.button === 0 && model && selPart >= 0;
   if (e.button === 1) e.preventDefault();
 });
 cv.addEventListener('pointerup', e => {
@@ -1238,7 +1282,8 @@ cv.addEventListener('pointermove', e => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (ptrs.size === 1) {
-    if (panning) pan(dx, dy);
+    if (dragging) dragPart(dx, dy);
+    else if (panning) pan(dx, dy);
     else { orb.yaw -= dx * 0.006; orb.pitch = Math.min(1.45, Math.max(0.03, orb.pitch + dy * 0.005)); reset(); }
   } else if (ptrs.size === 2) {
     downAt = null;
@@ -1248,6 +1293,14 @@ cv.addEventListener('pointermove', e => {
   }
 });
 cv.addEventListener('wheel', e => { e.preventDefault(); orb.dist = Math.min(30, Math.max(0.6, orb.dist * Math.exp(e.deltaY * 0.001))); reset(); }, { passive: false });
+function dragPart(dx, dy) {              // Alt + drag: slide the selected part along the floor
+  const { uu, ww } = camBasis(), k = orb.dist / (1.9 * cv.clientHeight);
+  const right = new THREE.Vector3(uu.x, 0, uu.z).normalize(), fwd = new THREE.Vector3(ww.x, 0, ww.z).normalize();
+  const d = right.multiplyScalar(dx * k).addScaledVector(fwd, -dy * k);          // world units
+  d.applyAxisAngle(new THREE.Vector3(0, 1, 0), -P.turn * Math.PI / 180).multiplyScalar(1 / (model.base * P.size * model.maxDim));
+  const p = model.parts[selPart]; p.t[0] += d.x; p.t[2] += d.z;
+  syncPart(); queueRebuild();
+}
 function frameView(h = 1.22) {           // look at the model (or the demo) from the default angle
   traceMat.uniforms.uCamTarget.value.set(0, Math.max(0.3, h * 0.45), 0.1);
   Object.assign(orb, { yaw: 0.42, pitch: 0.2, dist: Math.max(3, 2.7 * P.size) });
@@ -1269,12 +1322,13 @@ function meshHit(ro, rd) {             // world-space point and part under a ray
   const M = modelMatrix().m, inv = M.clone().invert();
   const o = ro.clone().applyMatrix4(inv), d = rd.clone().transformDirection(inv);
   const h = MeshLib.raycast(model.packed, [o.x, o.y, o.z], [d.x, d.y, d.z]);
-  return h ? { p: o.addScaledVector(d, h.t).applyMatrix4(M), slot: h.slot } : null;
+  return h ? { p: o.addScaledVector(d, h.t).applyMatrix4(M), slot: h.slot, part: model.triPart[h.tri] } : null;
 }
 function pick(e) {
   if (!model) return;
   const { ro, rd } = rayAt(e), h = meshHit(ro, rd);
   selectSlot(h ? h.slot : -1);
+  selectPart(h ? h.part : -1);
 }
 cv.addEventListener('dblclick', e => {
   const { ro, rd } = rayAt(e), h = meshHit(ro, rd);
@@ -1299,6 +1353,35 @@ mdl.add(P, 'turn', -180, 180, 1).name('Turn').onChange(onC);
 mdl.add(P, 'moveX', -6, 6, 0.01).name('Move X').onChange(onC);
 mdl.add(P, 'moveZ', -6, 6, 0.01).name('Move Z').onChange(onC);
 mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
+/* one part of the model: click it (or pick it here), then move / turn it; Alt + drag slides it on the floor */
+const partF = mdl.addFolder('Part');
+const pu = { part: '', mx: 0, my: 0, mz: 0, rx: 0, ry: 0, rz: 0 };
+let selPart = -1, partList;
+const partCtls = [];
+function selectPart(j) {
+  selPart = model && j >= 0 && j < model.parts.length ? j : -1;
+  if (selPart >= 0) partF.open();
+  syncPart();
+}
+function syncPart() {
+  const p = selPart >= 0 ? model.parts[selPart] : null;
+  pu.part = p ? p.name : '';
+  if (p) Object.assign(pu, { mx: p.t[0], my: p.t[1], mz: p.t[2], rx: p.r[0], ry: p.r[1], rz: p.r[2] });
+  partList.updateDisplay();
+  partCtls.forEach(c => { c.updateDisplay(); p ? c.enable() : c.disable(); });
+}
+function refreshPartObjList() {
+  partList = partList.options(['', ...(model ? model.parts.map(p => p.name) : [])]).name('Part')
+    .onChange(v => selectPart(model ? model.parts.findIndex(p => p.name === v) : -1));
+  syncPart();
+}
+partList = partF.add(pu, 'part', ['']).name('Part');
+const partEdit = (i, k) => v => { if (selPart < 0) return; model.parts[selPart][k][i] = v; queueRebuild(); };
+[['mx', 'Move X', 0, 't'], ['my', 'Move Y', 1, 't'], ['mz', 'Move Z', 2, 't']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -1.5, 1.5, 0.001).name(nm).onChange(partEdit(i, k))));
+[['rx', 'Rotate X', 0, 'r'], ['ry', 'Rotate Y', 1, 'r'], ['rz', 'Rotate Z', 2, 'r']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -180, 180, 1).name(nm).onChange(partEdit(i, k))));
+partCtls.push(partF.add({ z: () => { if (selPart < 0) return; const p = model.parts[selPart]; p.t = [0, 0, 0]; p.r = [0, 0, 0]; syncPart(); queueRebuild(); } }, 'z').name('Reset part'));
+partF.close();
+syncPart();
 
 const hd = gui.addFolder('HDRI');
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.hdr' });
@@ -1510,7 +1593,7 @@ function loop() {
   renderer.render(dispScene, cam);
   if (shown !== frame) { shown = frame; spp.textContent = acc ? `${frame} / ${P.samples}` : ''; }
 }
-addEventListener('keydown', e => { if (e.key === 'Escape') selectSlot(-1); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { selectSlot(-1); selectPart(-1); } });
 addEventListener('resize', resize);
 resize();
 loop();
