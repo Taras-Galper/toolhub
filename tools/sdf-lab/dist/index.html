@@ -15,7 +15,7 @@ canvas:active{cursor:grabbing}
 #hud b{font-size:20px;font-weight:600;letter-spacing:-.01em}
 #hud span{opacity:.75;font-variant-numeric:tabular-nums}
 #err{position:fixed;inset:auto 16px 56px 16px;background:#3a0d12;color:#ffd7dc;padding:12px;border-radius:8px;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;display:none;max-height:40vh;overflow:auto}
-.lil-gui.root{--width:270px;--font-size:12px;--input-font-size:12px;--widget-height:22px}
+.lil-gui.root{max-height:100vh;overflow-y:auto;--width:270px;--font-size:12px;--input-font-size:12px;--widget-height:22px}
 @media(max-width:600px){.lil-gui.root{--width:220px}}
 </style>
 </head>
@@ -1043,6 +1043,7 @@ function importObject(root, name) {
   model.slots.forEach(s => { s.shaded = 'Model'; });
   groupSimilar(model.slots);
   P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
+  mf.open();
   frameView((hi[1] - lo[1]) / maxDim * P.size);
   u.uHasMesh.value = 1; u.uNodes.value = packed.bvh.count;
   selectSlot(-1);
@@ -1299,7 +1300,18 @@ mdl.add(P, 'moveX', -6, 6, 0.01).name('Move X').onChange(onC);
 mdl.add(P, 'moveZ', -6, 6, 0.01).name('Move Z').onChange(onC);
 mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
 
+const hd = gui.addFolder('HDRI');
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.hdr' });
+picker.addEventListener('change', () => { picker.files[0] && loadHDR(picker.files[0]); picker.value = ''; });
+hd.add({ load: () => picker.click() }, 'load').name('Load HDRI');
+const hdriCtl = hd.add(P, 'hdri').name('Use HDRI').onChange(onC).disable();
+hd.add(P, 'envRot', -180, 180, 1).name('Rotation').onChange(onC);
+hd.add(P, 'envGain', 0, 4, 0.01).name('Strength').onChange(onC);
+hd.add(P, 'ground').name('Ground from photo').onChange(onC);
+hd.add(P, 'groundH', 0.3, 10, 0.05).name('Camera height').onChange(onC);
+
 const mf = gui.addFolder('Materials');
+mf.close();                                   // opens when a model is loaded
 const ui = { similar: true, part: '', material: 'Original', colour: '#cccccc', rough: 0.5, metal: 0, scale: 1, box: true,
   shade: 'Model', mapA: 'Off', mapR: 'Off', mapM: 'Off', mapN: 'Off', nstr: 1, flipG: false, rot: 0, ou: 0, ov: 0, flipV: false };
 let partCtl, matCtl, sel = -1;
@@ -1351,6 +1363,7 @@ editCtls.push(
 );
 /* maps: switch each one off, or load a replacement image for it */
 const mapsF = mf.addFolder('Maps');
+mapsF.close();
 const pickMap = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
 let pickMapKind = '';
 pickMap.addEventListener('change', async () => {
@@ -1406,16 +1419,6 @@ sc.add(P, 'glazeR', 0.02, 0.9, 0.01).name('Glaze roughness').onChange(onC);
 sc.addColor(P, 'glaze').name('Glaze colour').onChange(onC);
 sc.add(P, 'animate').name('Animate').onChange(onC);
 sc.close();
-const hd = gui.addFolder('HDRI');
-const hdriCtl = hd.add(P, 'hdri').name('Use HDRI').onChange(onC).disable();
-hd.add(P, 'envRot', -180, 180, 1).name('Rotation').onChange(onC);
-hd.add(P, 'envGain', 0, 4, 0.01).name('Strength').onChange(onC);
-hd.add(P, 'ground').name('Ground from photo').onChange(onC);
-hd.add(P, 'groundH', 0.3, 10, 0.05).name('Camera height').onChange(onC);
-const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.hdr' });
-picker.addEventListener('change', () => picker.files[0] && loadHDR(picker.files[0]));
-hd.add({ load: () => picker.click() }, 'load').name('Load .hdr');
-hd.close();
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
 let env = null;
