@@ -28,6 +28,7 @@ canvas:active{cursor:grabbing}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
 <script id="vs" type="x-shader">
@@ -1043,7 +1044,7 @@ function importObject(root, name) {
   }) };
   model.eps = maxDim * 1e-5;
   uploadMesh(pos, nrm);
-  selPart = -1; refreshPartObjList();
+  selPart = -1; refreshPartObjList(); selectPart(-1);
   groupSimilar(model.slots);
   P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
   mf.open();
@@ -1256,16 +1257,56 @@ async function handleFiles(list) {
    left drag orbits, right / middle / Shift drag pans, wheel zooms, two fingers pan and pinch,
    click picks a part, double-click centres the view on the point under the cursor */
 const orb = { yaw: 0.42, pitch: 0.2, dist: 5.4 };
-const ptrs = new Map(); let pinch = 0, mid = null, downAt = null, panning = false, dragging = false;
+const ptrs = new Map(); let pinch = 0, mid = null, downAt = null, panning = false, dragging = false, onGizmo = false;
 const cv = renderer.domElement;
+
+/* gizmo on the selected part: arrows move it along X / Y / Z, rings turn it (W = move, E = rotate).
+   Drawn over the traced image with a camera that matches the tracer's (focal 1.9, square pixels). */
+const gizmoCam = new THREE.PerspectiveCamera(2 * Math.atan(0.5 / 1.9) * 180 / Math.PI, 1, 0.01, 500);
+const gizmoScene = new THREE.Scene(), proxy = new THREE.Object3D();
+gizmoScene.add(proxy);
+const gizmo = THREE.TransformControls ? new THREE.TransformControls(gizmoCam, renderer.domElement) : null;
+if (gizmo) { gizmo.setSize(1.3); gizmoScene.add(gizmo); gizmo.addEventListener('objectChange', fromProxy); }
+const qTurn = () => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), P.turn * Math.PI / 180);
+function toProxy() {                       // place the gizmo on the selected part
+  const p = model.parts[selPart];
+  proxy.position.set(p.c[0] + p.t[0] * model.maxDim, p.c[1] + p.t[1] * model.maxDim, p.c[2] + p.t[2] * model.maxDim).applyMatrix4(modelMatrix().m);
+  proxy.quaternion.copy(qTurn()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.r.map(d => d * Math.PI / 180), 'XYZ')));
+}
+function fromProxy() {                     // the gizmo moved: write it back to the part
+  if (!model || selPart < 0) return;
+  const p = model.parts[selPart], m = proxy.position.clone().applyMatrix4(modelMatrix().m.invert());
+  for (let a = 0; a < 3; a++) p.t[a] = (m.getComponent(a) - p.c[a]) / model.maxDim;
+  const e = new THREE.Euler().setFromQuaternion(qTurn().invert().multiply(proxy.quaternion), 'XYZ');
+  p.r = [e.x, e.y, e.z].map(v => Math.round(v * 1800 / Math.PI) / 10);
+  syncPart(true); queueRebuild();
+}
+function drawGizmo() {
+  if (!gizmo || !gizmo.object) return;
+  const u = traceMat.uniforms;
+  gizmoCam.aspect = cv.clientWidth / cv.clientHeight; gizmoCam.updateProjectionMatrix();
+  gizmoCam.position.copy(u.uCamPos.value); gizmoCam.lookAt(u.uCamTarget.value); gizmoCam.updateMatrixWorld();
+  if (!gizmo.dragging && model && selPart >= 0) toProxy();
+  renderer.autoClear = false; renderer.render(gizmoScene, gizmoCam); renderer.autoClear = true;
+}
+addEventListener('keydown', e => {
+  if (!gizmo || e.target.tagName === 'INPUT') return;
+  if (e.key === 'w' || e.key === 'W') { gizmo.setMode('translate'); ui2.gizmo = 'Move'; gizmoCtl && gizmoCtl.updateDisplay(); }
+  if (e.key === 'e' || e.key === 'E') { gizmo.setMode('rotate'); ui2.gizmo = 'Rotate'; gizmoCtl && gizmoCtl.updateDisplay(); }
+});
+const ui2 = { gizmo: 'Move' }; let gizmoCtl = null;
+
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
+  onGizmo = !!(gizmo && gizmo.object && (gizmo.axis !== null || gizmo.dragging));
+  if (onGizmo) return;
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   downAt = { x: e.clientX, y: e.clientY }; panning = e.button === 1 || e.button === 2 || e.shiftKey;
   dragging = e.altKey && e.button === 0 && model && selPart >= 0;
   if (e.button === 1) e.preventDefault();
 });
 cv.addEventListener('pointerup', e => {
+  if (onGizmo) { onGizmo = false; return; }
   ptrs.delete(e.pointerId); pinch = 0; mid = null;
   if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4 && e.button === 0 && !e.shiftKey) pick(e);
   downAt = null;
@@ -1278,6 +1319,7 @@ function pan(dx, dy) {
   reset();
 }
 cv.addEventListener('pointermove', e => {
+  if (onGizmo) return;
   const p = ptrs.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
@@ -1331,6 +1373,7 @@ function pick(e) {
   selectPart(h ? h.part : -1);
 }
 cv.addEventListener('dblclick', e => {
+  if (gizmo && gizmo.axis !== null) return;
   const { ro, rd } = rayAt(e), h = meshHit(ro, rd);
   let p = h ? h.p : null;
   if (!p && rd.y < -1e-3) p = ro.clone().addScaledVector(rd, -ro.y / rd.y);      // floor
@@ -1361,6 +1404,7 @@ const partCtls = [];
 function selectPart(j) {
   selPart = model && j >= 0 && j < model.parts.length ? j : -1;
   if (selPart >= 0) partF.open();
+  if (gizmo) { if (selPart >= 0) { toProxy(); gizmo.attach(proxy); } else gizmo.detach(); }
   syncPart();
 }
 function syncPart() {
@@ -1380,6 +1424,7 @@ const partEdit = (i, k) => v => { if (selPart < 0) return; model.parts[selPart][
 [['mx', 'Move X', 0, 't'], ['my', 'Move Y', 1, 't'], ['mz', 'Move Z', 2, 't']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -1.5, 1.5, 0.001).name(nm).onChange(partEdit(i, k))));
 [['rx', 'Rotate X', 0, 'r'], ['ry', 'Rotate Y', 1, 'r'], ['rz', 'Rotate Z', 2, 'r']].forEach(([key, nm, i, k]) => partCtls.push(partF.add(pu, key, -180, 180, 1).name(nm).onChange(partEdit(i, k))));
 partCtls.push(partF.add({ z: () => { if (selPart < 0) return; const p = model.parts[selPart]; p.t = [0, 0, 0]; p.r = [0, 0, 0]; syncPart(); queueRebuild(); } }, 'z').name('Reset part'));
+gizmoCtl = partF.add(ui2, 'gizmo', ['Move', 'Rotate']).name('Gizmo').onChange(v => gizmo && gizmo.setMode(v === 'Move' ? 'translate' : 'rotate'));
 partF.close();
 syncPart();
 
@@ -1591,6 +1636,7 @@ function loop() {
   renderer.setRenderTarget(null);
   dispMat.uniforms.uTex.value = rtA.texture;
   renderer.render(dispScene, cam);
+  drawGizmo();
   if (shown !== frame) { shown = frame; spp.textContent = acc ? `${frame} / ${P.samples}` : ''; }
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') { selectSlot(-1); selectPart(-1); } });
