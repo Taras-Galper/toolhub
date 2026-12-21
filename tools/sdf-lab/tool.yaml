@@ -1,0 +1,12 @@
+id: sdf-lab
+name: SDF Photoreal Lab
+description: Raymarched SDF scene in three.js with PBR, path tracing and HDRI lighting toggles.
+version: 1.0.0
+language: javascript
+kind: static
+dist: dist
+private: true
+tags:
+- 3d
+- three.js
+- shader

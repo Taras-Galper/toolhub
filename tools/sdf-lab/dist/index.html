@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SDF photoreal lab</title>
+<meta name="claude:search" content="A live raymarched signed distance field scene rendered with Three.js: a brushed steel sheet metal bracket, a glazed ceramic sphere and a gold blob melting into a box, on a concrete floor under a sky. Toggles switch PBR shading, soft shadows, ambient occlusion, reflections, tone mapping, accumulation and full path tracing on and off so you can compare, and you can light it with your own HDRI sky file. Drag to orbit, scroll to zoom. Shader demo, raymarcher, sphere tracing playground.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b0c0e;color:#e8e6e1;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#hud{position:fixed;left:16px;bottom:14px;display:flex;gap:14px;align-items:baseline;pointer-events:none;text-shadow:0 1px 3px #000a}
+#hud b{font-size:20px;font-weight:600;letter-spacing:-.01em}
+#hud span{opacity:.75;font-variant-numeric:tabular-nums}
+#err{position:fixed;inset:auto 16px 56px 16px;background:#3a0d12;color:#ffd7dc;padding:12px;border-radius:8px;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;display:none;max-height:40vh;overflow:auto}
+.lil-gui.root{--width:270px;--font-size:12px;--input-font-size:12px;--widget-height:22px}
+@media(max-width:600px){.lil-gui.root{--width:220px}}
+</style>
+</head>
+<body>
+<div id="hud"><b>SDF + Three.js</b><span id="spp"></span></div>
+<div id="err"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19.2/dist/lil-gui.umd.min.js"></script>
+<script id="vs" type="x-shader">
+varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+</script>
+<script id="trace" type="x-shader">
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform int uFrame;
+uniform sampler2D uPrev;
+uniform vec3 uCamPos, uCamTarget, uSunDir, uGlaze;
+uniform float uBlend, uMorph, uSteelRough, uGlazeRough, uAperture;
+uniform float uPBR, uShadows, uSoft, uAO, uSky, uRefl, uTex, uFog, uAccum, uDOF;
+uniform int uSteps, uView, uBounces;
+uniform sampler2D uEnv;
+uniform float uHDRI, uEnvRot, uEnvGain, uEnvMaxLod, uGround, uGroundH, uFloorLight;
+uniform vec3 uSun;
+#if __VERSION__ >= 300
+#define ENVLOD(t,c,l) textureLod(t,c,l)
+#else
+#define ENVLOD(t,c,l) texture2D(t,c)
+#endif
+
+#define PI 3.14159265
+#define SUN uSun
+#define FLAT_ENV vec3(0.18)
+
+/* ---------- random ---------- */
+float gSeed;
+float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+float rnd(){ gSeed += 1.0; return hash12(gl_FragCoord.xy + vec2(gSeed*7.31, gSeed*3.17 + float(uFrame)*1.618)); }
+
+/* ---------- noise for surface detail ---------- */
+float hash13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+float vnoise(vec3 p){
+  vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash13(i),hash13(i+vec3(1,0,0)),f.x),mix(hash13(i+vec3(0,1,0)),hash13(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash13(i+vec3(0,0,1)),hash13(i+vec3(1,0,1)),f.x),mix(hash13(i+vec3(0,1,1)),hash13(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+float fbm(vec3 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=2.03; a*=0.5; } return s; }
+
+/* ---------- SDF primitives ---------- */
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+float sdBox(vec3 p, vec3 b, float r){ vec3 q=abs(p)-b+r; return length(max(q,0.0))+min(max(q.x,max(q.y,q.z)),0.0)-r; }
+float sdTorus(vec3 p, vec2 t){ vec2 q=vec2(length(p.xz)-t.x,p.y); return length(q)-t.y; }
+float smin(float a, float b, float k){ k=max(k,1e-4); float h=max(k-abs(a-b),0.0)/k; return min(a,b)-h*h*k*0.25; }
+
+vec3 bracketSpace(vec3 p){ vec3 q=p-vec3(-1.45,0.0,0.15); q.xz=rot(0.65)*q.xz; return q; }
+vec3 blobSpace(vec3 p){ return p-vec3(1.35,0.0,-0.55); }
+
+/* scene: returns (distance, material id) */
+vec2 map(vec3 p){
+  vec2 res = vec2(p.y, 0.0);                                   // floor
+  vec3 q = bracketSpace(p);                                     // bent sheet-metal bracket
+  float base = sdBox(q-vec3(0.0,0.03,0.0), vec3(0.55,0.03,0.42), 0.012);
+  float wall = sdBox(q-vec3(-0.52,0.56,0.0), vec3(0.03,0.56,0.42), 0.012);
+  float br = smin(base, wall, 0.07);
+  vec3 h1 = q-vec3(0.22,0.0,0.0); h1.z=abs(h1.z)-0.2;
+  br = max(br, -(length(h1.xz)-0.075));
+  vec3 h2 = q-vec3(-0.52,0.76,0.0); h2.z=abs(h2.z)-0.2;
+  br = max(br, -(length(h2.yz)-0.075));
+  if(br<res.x) res=vec2(br,1.0);
+  float s = length(p-vec3(0.15,0.6,1.05))-0.6;                   // glazed ceramic sphere
+  if(s<res.x) res=vec2(s,2.0);
+  vec3 b = blobSpace(p);                                         // gold: box + ball + ring, smooth-min blended
+  vec3 bq = b-vec3(0.0,0.4,0.0); bq.xz=rot(0.45)*bq.xz;
+  float d = sdBox(bq, vec3(0.36), 0.05);
+  d = smin(d, length(b-vec3(0.0,1.0+0.28*uMorph,0.0))-0.3, uBlend);
+  d = smin(d, sdTorus(b-vec3(0.0,0.14,0.0), vec2(0.62,0.06)), uBlend);
+  if(d<res.x) res=vec2(d,3.0);
+  return res;
+}
+
+vec3 calcNormal(vec3 p){                 // tetrahedron gradient; a real loop so the compiler doesn't paste map() four times
+  vec3 n = vec3(0.0);
+  for(int i=0; i<4+min(uFrame,0); i++){
+    vec3 e = 0.5773*(2.0*vec3(float(((i+3)>>1)&1), float((i>>1)&1), float(i&1))-1.0);
+    n += e*map(p+0.0004*e).x;
+  }
+  return normalize(n);
+}
+
+/* ---------- materials ---------- */
+struct Mat { vec3 alb; float rough; float metal; };
+#define LUM vec3(0.2126,0.7152,0.0722)
+vec3 envTex(vec3 d, float lod){                       // equirectangular HDRI lookup, blurred by mip level
+  vec2 c = vec2(atan(d.z,d.x)/(2.0*PI)+0.5+uEnvRot, acos(clamp(d.y,-1.0,1.0))/PI);
+  return ENVLOD(uEnv, c, lod).rgb*uEnvGain;
+}
+bool groundOn(){ return uGround>0.5 && uHDRI>0.5 && uSky>0.5; }
+vec3 groundCol(vec3 p){ return envTex(normalize(p-vec3(0.0,uGroundH,0.0)), 0.0); }   // photo's ground projected onto the floor
+Mat getMat(vec3 p, float id){
+  Mat m;
+  bool tex = uTex > 0.5;
+  if(id < 0.5 && groundOn()){         // floor albedo recovered from the photo
+    m.alb = clamp(groundCol(p)/max(uFloorLight,1e-3), 0.0, 0.9);
+    m.rough = 0.85; m.metal = 0.0;
+  } else if(id < 0.5){                // concrete floor
+    float n = tex ? fbm(p*vec3(2.5)) * 0.6 + fbm(p*0.35) * 0.4 : 0.5;
+    m.alb = vec3(0.25,0.245,0.235) * (0.7 + 0.6*n);
+    m.rough = tex ? 0.62 + 0.3*fbm(p*4.0+7.0) : 0.75;
+    m.metal = 0.0;
+  } else if(id < 1.5){                // brushed stainless steel
+    vec3 q = bracketSpace(p);
+    float streak = tex ? vnoise(vec3((q.x-q.y)*3.0, q.z*160.0, 0.0)) : 0.5;
+    m.alb = vec3(0.67,0.67,0.68) * (0.93 + 0.14*streak);
+    m.rough = clamp(uSteelRough + (streak-0.5)*0.16, 0.03, 1.0);
+    m.metal = 1.0;
+  } else if(id < 2.5){                // ceramic glaze
+    m.alb = uGlaze;
+    m.rough = uGlazeRough;
+    m.metal = 0.0;
+  } else {                            // gold with light smudges
+    vec3 b = blobSpace(p);
+    float sm = tex ? fbm(b*6.0) : 0.5;
+    m.alb = vec3(1.0,0.76,0.33);
+    m.rough = clamp(0.14 + (tex ? (sm-0.45)*0.28 : 0.0), 0.04, 1.0);
+    m.metal = 1.0;
+  }
+  return m;
+}
+
+/* ---------- environment ---------- */
+vec3 skyCol(vec3 rd){
+  vec3 zen = vec3(0.16,0.33,0.78), hor = vec3(0.70,0.77,0.88);
+  vec3 c = mix(hor, zen, pow(max(rd.y,0.0),0.45));
+  if(rd.y < 0.0) c = mix(hor, vec3(0.30,0.29,0.27), clamp(-rd.y*4.0,0.0,1.0));
+  float s = max(dot(rd,uSunDir),0.0);
+  c += vec3(1.0,0.8,0.55)*(pow(s,6.0)*0.35 + pow(s,64.0)*0.8);
+  return c;
+}
+vec3 envMiss(vec3 rd){ return uSky<0.5 ? FLAT_ENV : uHDRI>0.5 ? envTex(rd,0.0) : skyCol(rd); }
+vec3 irradiance(vec3 n){
+  if(uSky<0.5) return FLAT_ENV;
+  if(uHDRI>0.5) return envTex(n, uEnvMaxLod-2.5);
+  return mix(vec3(0.16,0.155,0.15), vec3(0.36,0.48,0.72), 0.5+0.5*n.y);
+}
+vec3 envBlur(vec3 d, vec3 n, float r){
+  if(uSky>0.5 && uHDRI>0.5) return envTex(d, clamp(r*1.3,0.0,1.0)*(uEnvMaxLod-2.5));
+  return mix(envMiss(d), irradiance(n), r);
+}
+
+vec3 sunDisk(vec3 rd){ return uSun/max(dot(uSun,vec3(0.333)),1e-4)*smoothstep(0.9993,0.9997,dot(rd,uSunDir))*40.0*step(1e-3,dot(uSun,vec3(1.0))); }
+
+/* ---------- lighting helpers ---------- */
+vec3 fresnel(float c, vec3 f0){ return f0+(1.0-f0)*pow(1.0-c,5.0); }
+float D_GGX(float nh, float a){ float a2=a*a; float d=nh*nh*(a2-1.0)+1.0; return a2/(PI*d*d); }
+float V_Smith(float nv, float nl, float a){ float a2=a*a; float gv=nl*sqrt(nv*nv*(1.0-a2)+a2); float gl=nv*sqrt(nl*nl*(1.0-a2)+a2); return 0.5/max(gv+gl,1e-5); }
+vec3 envBRDF(vec3 f0, float r, float nv){
+  const vec4 c0=vec4(-1.0,-0.0275,-0.572,0.022), c1=vec4(1.0,0.0425,1.04,-0.04);
+  vec4 t=r*c0+c1; float a004=min(t.x*t.x,exp2(-9.28*nv))*t.x+t.y; vec2 AB=vec2(-1.04,1.04)*a004+t.zw;
+  return f0*AB.x+AB.y;
+}
+vec3 orthoT(vec3 n){ return normalize(abs(n.y)<0.99 ? cross(n,vec3(0,1,0)) : cross(n,vec3(1,0,0))); }
+vec3 sampleGGX(vec3 n, float a){
+  float u1=rnd(), u2=rnd(); float phi=2.0*PI*u1;
+  float ct=sqrt((1.0-u2)/(1.0+(a*a-1.0)*u2)); float st=sqrt(max(1.0-ct*ct,0.0));
+  vec3 t=orthoT(n), b=cross(n,t);
+  return normalize(t*cos(phi)*st + b*sin(phi)*st + n*ct);
+}
+
+float shadow(vec3 ro, vec3 rd, bool soft){
+  float res=1.0, t=0.01, ph=1e10;
+  for(int i=0;i<80;i++){
+    float h=map(ro+rd*t).x;
+    if(h<0.0003) return 0.0;
+    if(soft){ float y=h*h/(2.0*ph); float d=sqrt(max(h*h-y*y,0.0)); res=min(res,10.0*d/max(t-y,1e-4)); ph=h; }
+    t+=clamp(h,0.008,0.35);
+    if(t>10.0) break;
+  }
+  return clamp(res,0.0,1.0);
+}
+float calcAO(vec3 p, vec3 n){
+  float o=0.0, s=1.0;
+  for(int i=0;i<5;i++){ float h=0.01+0.14*float(i)/4.0; float d=map(p+n*h).x; o+=(h-d)*s; s*=0.92; }
+  return clamp(1.0-2.6*o,0.0,1.0);
+}
+vec3 sunDir(){
+  if(uSoft>0.5 && uAccum>0.5){                       // area light: jitter inside the sun disc
+    float a=2.0*PI*rnd(), r=sqrt(rnd())*0.045;
+    vec3 t=orthoT(uSunDir), b=cross(uSunDir,t);
+    return normalize(uSunDir + (t*cos(a)+b*sin(a))*r);
+  }
+  return uSunDir;
+}
+
+/* direct sun + ambient + specular environment */
+vec3 lightSurface(vec3 p, vec3 n, vec3 v, Mat m, vec3 envRad, float occ, float specOcc){
+  vec3 f0 = mix(vec3(0.04), m.alb, m.metal);
+  vec3 dif = m.alb*(1.0-m.metal);
+  float nv = clamp(dot(n,v),1e-4,1.0);
+  vec3 l = sunDir();
+  float nl = max(dot(n,l),0.0);
+  float sh = 1.0;
+  if(uShadows>0.5 && nl>0.0) sh = shadow(p+n*0.002, l, uSoft>0.5 && uAccum<0.5);
+  vec3 E = SUN*nl*sh;
+  vec3 col = vec3(0.0);
+  vec3 irr = irradiance(n);
+  if(uPBR>0.5){
+    float a = max(m.rough*m.rough, 0.002);
+    vec3 h = normalize(l+v);
+    vec3 F = fresnel(max(dot(v,h),0.0), f0);
+    vec3 spec = F*D_GGX(max(dot(n,h),0.0),a)*V_Smith(nv,nl,a);
+    col += ((1.0-F)*dif/PI + spec)*E;
+    vec3 Fe = envBRDF(f0, m.rough, nv);
+    col += dif*(1.0-Fe)*irr*occ;
+    col += Fe*envRad*specOcc;
+  } else {                                           // old-school: Lambert + Phong, metals look like grey plastic
+    vec3 r = reflect(-v,n);
+    col += m.alb/PI*E + vec3(0.25)*pow(max(dot(r,l),0.0),32.0)*sh*SUN*0.1;
+    col += m.alb*irr*occ;
+    if(uRefl>0.5) col += 0.2*envRad*specOcc;
+  }
+  return col;
+}
+
+/* one-bounce reflection ray */
+vec3 traceRefl(vec3 ro, vec3 rd){
+  float t=0.01;
+  for(int i=0;i<120;i++){
+    if(i>=uSteps) break;
+    vec2 h=map(ro+rd*t);
+    if(h.x<0.0006*t+0.0003){
+      vec3 p=ro+rd*t; vec3 n=calcNormal(p); Mat m=getMat(p,h.y);
+      vec3 rr=reflect(rd,n);
+      return lightSurface(p, n, -rd, m, envBlur(rr, n, m.rough), 1.0, 1.0);
+    }
+    t+=h.x;
+    if(t>40.0) break;
+  }
+  return envMiss(rd);
+}
+
+vec3 fogged(vec3 col, float t, vec3 rd){
+  if(uFog<0.5) return col;
+  float f = 1.0-exp(-max(t-4.0,0.0)*0.03);
+  vec3 h = vec3(rd.x,0.02,rd.z);
+  return mix(col, uSky<0.5 ? FLAT_ENV : uHDRI>0.5 ? envTex(normalize(h),3.0) : skyCol(h), f);
+}
+
+/* shadow catcher: how much darker our objects make the photo's ground */
+float catcher(vec3 p, vec3 n){
+  float irr = dot(irradiance(n),LUM), sunL = dot(SUN,LUM)*max(dot(n,uSunDir),0.0)/PI;
+  float sh = (uShadows>0.5 && sunL>0.0) ? shadow(p+n*0.002, sunDir(), uSoft>0.5 && uAccum<0.5) : 1.0;
+  float occ = uAO>0.5 ? calcAO(p,n) : 1.0;
+  return (irr*occ + sunL*sh)/max(irr+sunL,1e-4);
+}
+
+/* ---------- path tracer ---------- */
+#ifdef PATH_TRACE
+bool marchRay(vec3 ro, vec3 rd, out float t, out float id){
+  t=0.0; id=-1.0;
+  for(int i=0;i<400;i++){
+    if(i>=uSteps) break;
+    vec2 h=map(ro+rd*t);
+    if(abs(h.x)<0.0004*t+0.0002){ id=h.y; return true; }
+    t+=h.x;
+    if(t>60.0) break;
+  }
+  if(rd.y<-1e-4){ t=-ro.y/rd.y; id=0.0; return true; }   // ran out of steps: finish on the floor plane
+  return false;
+}
+vec3 cosineDir(vec3 n){
+  float u1=rnd(), u2=rnd(); float r=sqrt(u1), phi=2.0*PI*u2;
+  vec3 t=orthoT(n), b=cross(n,t);
+  return normalize(t*r*cos(phi) + b*r*sin(phi) + n*sqrt(max(1.0-u1,0.0)));
+}
+vec3 pathTrace(vec3 ro, vec3 rd, out float firstT, out bool gHit, out vec3 gP){
+  gHit=false; gP=vec3(0.0);
+  vec3 acc=vec3(0.0), thr=vec3(1.0);
+  firstT=-1.0;
+  for(int b=0;b<9;b++){
+    if(b>uBounces) break;
+    float t, id;
+    if(!marchRay(ro,rd,t,id)){                       // escaped: the sky lights the path
+      vec3 e = envMiss(rd);
+      if(b==0 && uSky>0.5) e += sunDisk(rd);
+      acc += thr*e;
+      break;
+    }
+    vec3 p=ro+rd*t, n=calcNormal(p), v=-rd;
+    if(b==0 && id<0.5 && groundOn()){ gHit=true; gP=p; break; }     // shaded once in main()
+    if(b==0) firstT=t;
+    Mat m=getMat(p,id);
+    vec3 f0=mix(vec3(0.04),m.alb,m.metal), dif=m.alb*(1.0-m.metal);
+    float a=max(m.rough*m.rough,0.002), nv=clamp(dot(n,v),1e-4,1.0);
+    vec3 l=sunDir(); float nl=dot(n,l);               // direct sun at every bounce
+    if(nl>0.0){
+      float sh=shadow(p+n*0.002,l,false);
+      if(sh>0.0){
+        vec3 h=normalize(l+v); vec3 F=fresnel(max(dot(v,h),0.0),f0);
+        vec3 c = thr*((1.0-F)*dif/PI + F*D_GGX(max(dot(n,h),0.0),a)*V_Smith(nv,nl,a))*SUN*nl*sh;
+        acc += b==0 ? c : min(c, vec3(2.0));     // tame fireflies from tiny glossy highlights
+      }
+    }
+    vec3 Fv=fresnel(nv,f0);
+    float pS = m.metal>0.5 ? 1.0 : clamp(dot(Fv,vec3(0.3333)),0.08,0.9);
+    if(rnd()<pS){                                    // glossy bounce
+      vec3 H=sampleGGX(n,a); vec3 L=reflect(rd,H); float nl2=dot(n,L);
+      if(nl2<=0.0) break;
+      float vh=max(dot(v,H),1e-4), nh=max(dot(n,H),1e-4);
+      thr *= fresnel(vh,f0)*4.0*V_Smith(nv,nl2,a)*nl2*vh/nh/pS;
+      rd=L;
+    } else {                                         // diffuse bounce
+      thr *= dif*(1.0-Fv)/(1.0-pS);
+      rd=cosineDir(n);
+    }
+    ro=p+n*0.003;
+    if(max(thr.x,max(thr.y,thr.z))<0.005) break;
+  }
+  return acc;
+}
+#endif
+
+void main(){
+  gSeed = 0.0;
+  bool acc = uAccum > 0.5;
+  vec2 jit = acc ? vec2(rnd(),rnd())-0.5 : vec2(0.0);
+  vec2 uv = (gl_FragCoord.xy + jit - 0.5*uRes)/uRes.y;
+  vec3 ro = uCamPos;
+  vec3 ww = normalize(uCamTarget-ro), uu = normalize(cross(ww,vec3(0,1,0))), vv = cross(uu,ww);
+  vec3 rd = normalize(uv.x*uu + uv.y*vv + 1.9*ww);
+  if(uDOF>0.5 && acc){                               // thin lens: focus on the orbit target
+    float fd = length(uCamTarget-ro);
+    vec3 fp = ro + rd*(fd/dot(rd,ww));
+    float a=2.0*PI*rnd(), r=sqrt(rnd())*uAperture;
+    ro += (uu*cos(a)+vv*sin(a))*r;
+    rd = normalize(fp-ro);
+  }
+
+  vec3 col; bool gHit=false; vec3 gP=vec3(0.0);
+#ifdef PATH_TRACE
+  {
+    float ft; col = min(pathTrace(ro, rd, ft, gHit, gP), vec3(20.0));
+    if(ft>0.0) col = fogged(col, ft, rd);
+  }
+#else
+  {
+  /* sphere tracing */
+  float t=0.0; vec2 h=vec2(1e9,-1.0); bool hit=false; int steps=0;
+  for(int i=0;i<400;i++){
+    if(i>=uSteps) break;
+    h = map(ro+rd*t);
+    steps = i;
+    if(abs(h.x) < 0.0004*t+0.0002){ hit=true; break; }
+    t += h.x;
+    if(t>60.0) break;
+  }
+  if(!hit && rd.y<-1e-4){ t=-ro.y/rd.y; h=vec2(0.0); hit=true; }   // grazing rays: finish on the floor plane
+
+  if(uView==2){                                      // step count heatmap
+    float s = float(steps)/float(uSteps);
+    col = vec3(s*2.0, s*s*1.5, 0.15+0.6*(1.0-s))*s*1.4;
+  } else if(!hit){
+    col = uSky>0.5 ? envMiss(rd) + sunDisk(rd) : FLAT_ENV;
+    if(uView==1) col = vec3(0.0);
+    if(uView==3) col = vec3(0.0);
+  } else {
+    vec3 p = ro+rd*t;
+    vec3 n = calcNormal(p);
+    if(uView==1) col = n*0.5+0.5;
+    else if(uView==3) col = vec3(exp(-t*0.22));
+    else {
+      if(h.y<0.5 && groundOn()){ gHit=true; gP=p; col=vec3(0.0); }
+      else {
+      Mat m = getMat(p, h.y);
+      vec3 v = -rd;
+      float occ = uAO>0.5 ? calcAO(p,n) : 1.0;
+      vec3 r = reflect(rd,n);
+      if(acc && uPBR>0.5){ vec3 H = sampleGGX(n, max(m.rough*m.rough,0.002)); vec3 r2 = reflect(rd,H); if(dot(r2,n)>0.0) r = r2; }
+      vec3 envRad; float specOcc;
+      if(uRefl>0.5){
+        envRad = min(traceRefl(p+n*0.003, r), vec3(6.0));
+        if(!acc) envRad = mix(envRad, envBlur(r, n, m.rough), smoothstep(0.15,0.9,m.rough));
+        specOcc = 1.0;
+      } else {
+        envRad = acc ? envMiss(r) : envBlur(r, n, m.rough);
+        specOcc = occ;
+      }
+      col = lightSurface(p, n, v, m, envRad, occ, specOcc);
+      col = fogged(col, t, rd);
+      }
+    }
+  }
+  }
+#endif
+  if(gHit) col = groundCol(gP)*catcher(gP, vec3(0.0,1.0,0.0));
+  col = clamp(col, 0.0, 64.0);
+  vec3 prev = texture2D(uPrev, gl_FragCoord.xy/uRes).rgb;
+  float w = acc ? 1.0/float(uFrame+1) : 1.0;
+  gl_FragColor = vec4(mix(prev, col, w), 1.0);
+}
+</script>
+<script id="display" type="x-shader">
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform float uExposure, uTone, uGamma, uRaw;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+void main(){
+  vec3 c = texture2D(uTex, vUv).rgb;
+  if(uRaw < 0.5){
+    c *= uExposure;
+    c = uTone>0.5 ? aces(c) : clamp(c,0.0,1.0);
+    if(uGamma>0.5) c = pow(c, vec3(1.0/2.2));
+  }
+  c += (fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-0.5)/255.0;
+  gl_FragColor = vec4(c,1.0);
+}
+</script>
+<script id="hdrlib">
+/* Radiance .hdr (RGBE) reader + sun extraction, no dependencies */
+var HDR = (function () {
+  function parse(buf) {
+    const d = new Uint8Array(buf); let pos = 0;
+    const line = () => { let s = ''; while (pos < d.length && d[pos] !== 10) s += String.fromCharCode(d[pos++]); pos++; return s; };
+    if (!/^#\?/.test(line())) throw new Error('Not a Radiance .hdr file');
+    let l; while ((l = line()) !== '' && pos < d.length) { if (/^FORMAT=/.test(l) && !/32-bit_rle_rgbe/.test(l)) throw new Error('Only RGBE .hdr files are supported'); }
+    const m = line().match(/^-Y (\d+) \+X (\d+)/);
+    if (!m) throw new Error('Unsupported .hdr orientation');
+    const H = +m[1], W = +m[2], rgbe = new Uint8Array(W * H * 4), scan = new Uint8Array(W * 4);
+    for (let y = 0; y < H; y++) {
+      if (W < 8 || W > 0x7fff || d[pos] !== 2 || d[pos + 1] !== 2 || (d[pos + 2] & 0x80)) {
+        rgbe.set(d.subarray(pos, pos + W * 4), y * W * 4); pos += W * 4; continue;
+      }
+      if (((d[pos + 2] << 8) | d[pos + 3]) !== W) throw new Error('Corrupt .hdr scanline');
+      pos += 4;
+      for (let c = 0; c < 4; c++) {
+        let x = 0;
+        while (x < W) {
+          let n = d[pos++];
+          if (n > 128) { n -= 128; const v = d[pos++]; while (n-- > 0) scan[(x++) * 4 + c] = v; }
+          else { if (n === 0) throw new Error('Corrupt .hdr run'); while (n-- > 0) scan[(x++) * 4 + c] = d[pos++]; }
+        }
+      }
+      rgbe.set(scan, y * W * 4);
+    }
+    return { W, H, rgbe };
+  }
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+  function half(v) {
+    f32[0] = Math.min(v, 65000); const x = u32[0];
+    const e = ((x >>> 23) & 0xff) - 112;
+    if (e <= 0) return 0;
+    if (e >= 31) return 0x7c00;
+    return (e << 10) | ((x & 0x7fffff) >>> 13);
+  }
+  /* decode, shrink to <= 4096 wide, cut the sun out into an analytic light */
+  function prep({ W, H, rgbe }) {
+    let f = new Float32Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      const e = rgbe[i * 4 + 3], s = e ? Math.pow(2, e - 136) : 0;
+      f[i * 4] = rgbe[i * 4] * s; f[i * 4 + 1] = rgbe[i * 4 + 1] * s; f[i * 4 + 2] = rgbe[i * 4 + 2] * s; f[i * 4 + 3] = 1;
+    }
+    while (W > 4096) {
+      const w = W >> 1, h = H >> 1, g = new Float32Array(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) {
+        const a = ((2 * y) * W + 2 * x) * 4 + c, b = ((2 * y + 1) * W + 2 * x) * 4 + c;
+        g[(y * w + x) * 4 + c] = (f[a] + f[a + 4] + f[b] + f[b + 4]) / 4;
+      }
+      f = g; W = w; H = h;
+    }
+    const lum = i => 0.2126 * f[i] + 0.7152 * f[i + 1] + 0.0722 * f[i + 2];
+    const dir = (u, v) => { const ph = (u - 0.5) * 2 * Math.PI, y = Math.cos(Math.PI * v), r = Math.sqrt(Math.max(0, 1 - y * y)); return [r * Math.cos(ph), y, r * Math.sin(ph)]; };
+    let max = 0, mi = 0, sum = 0;
+    for (let i = 0; i < W * H; i++) { const L = lum(i * 4); sum += L; if (L > max) { max = L; mi = i; } }
+    const sunU = (mi % W + 0.5) / W, sunV = (Math.floor(mi / W) + 0.5) / H, sd = dir(sunU, sunV);
+    const thr = Math.max(max * 0.02, 12 * sum / (W * H), 1);
+    const E = [0, 0, 0];
+    if (max > thr * 2) {
+      for (let y = 0; y < H; y++) {
+        const th = Math.PI * (y + 0.5) / H, dw = (2 * Math.PI / W) * (Math.PI / H) * Math.sin(th);
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4, L = lum(i);
+          if (L <= thr) continue;
+          const dd = dir((x + 0.5) / W, (y + 0.5) / H);
+          if (dd[0] * sd[0] + dd[1] * sd[1] + dd[2] * sd[2] < 0.96) continue;
+          const k = thr / L;
+          for (let c = 0; c < 3; c++) { E[c] += f[i + c] * (1 - k) * dw; f[i + c] *= k; }
+        }
+      }
+    }
+    let amb = 0, wsum = 0;                         // average sky brightness (upper hemisphere)
+    for (let y = 0; y < H / 2; y++) { const w = Math.sin(Math.PI * (y + 0.5) / H); for (let x = 0; x < W; x++) { amb += lum((y * W + x) * 4) * w; wsum += w; } }
+    amb /= wsum;
+    const data = new Uint16Array(W * H * 4);
+    for (let i = 0; i < data.length; i++) data[i] = half(f[i]);
+    return { W, H, data, sunU, sunV, sunE: E, amb, maxLod: Math.log2(Math.max(W, H)) };
+  }
+  return { parse, prep };
+})();
+if (typeof module !== 'undefined') module.exports = HDR;
+</script>
+<script>
+{
+const errBox = document.getElementById('err');
+const showErr = m => { errBox.style.display = 'block'; errBox.textContent += m + '\n'; };
+window.addEventListener('error', e => { if (!/WebGL context|Script error/.test(e.message)) showErr(e.message); });
+const origErr = console.error;
+console.error = (...a) => { origErr(...a); showErr(a.join(' ').split('\n').filter(l => !/^\s*\d+:\s/.test(l)).join('\n').slice(0, 3000)); };
+
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); }
+catch (e) { errBox.textContent = ''; showErr('WebGL is switched off in this window, usually after earlier graphics errors. Fully quit and reopen the app, or open this page in Chrome.'); throw e; }
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); showErr('The graphics card reset. Reload the page to continue.'); });
+const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(DPR);
+document.body.prepend(renderer.domElement);
+const gl2 = renderer.capabilities.isWebGL2;
+
+const defaults = {
+  pbr: true, shadows: true, soft: true, ao: true, sky: true, refl: true, tex: true, fog: true,
+  tone: true, gamma: true, accum: true, dof: false, pt: false, bounces: 3, hdri: false, envRot: 0, envGain: 1, ground: true, groundH: 1.6,
+  blend: 0.28, sunH: 32, sunA: -38, steelR: 0.3, glazeR: 0.07, glaze: '#2f6f78', animate: false,
+  exposure: 1.0, aperture: 0.05,
+  scale: DPR > 1 ? 0.67 : 0.85, steps: 160, samples: 384, view: 'Final'
+};
+const P = Object.assign({}, defaults);
+const VIEWS = { Final: 0, Normals: 1, 'Step count': 2, Depth: 3 };
+
+const quad = new THREE.PlaneGeometry(2, 2);
+const cam = new THREE.Camera();
+const vs = document.getElementById('vs').textContent;
+
+const traceMat = new THREE.ShaderMaterial({
+  vertexShader: vs, fragmentShader: document.getElementById('trace').textContent,
+  uniforms: {
+    uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uPrev: { value: null },
+    uCamPos: { value: new THREE.Vector3() }, uCamTarget: { value: new THREE.Vector3(0, 0.55, 0.1) },
+    uSunDir: { value: new THREE.Vector3() }, uGlaze: { value: new THREE.Vector3() },
+    uBlend: { value: 0 }, uMorph: { value: 0 }, uSteelRough: { value: 0 }, uGlazeRough: { value: 0 }, uAperture: { value: 0 },
+    uPBR: { value: 1 }, uShadows: { value: 1 }, uSoft: { value: 1 }, uAO: { value: 1 }, uSky: { value: 1 }, uRefl: { value: 1 },
+    uTex: { value: 1 }, uFog: { value: 1 }, uAccum: { value: 1 }, uDOF: { value: 0 }, uBounces: { value: 3 },
+    uEnv: { value: null }, uHDRI: { value: 0 }, uGround: { value: 1 }, uGroundH: { value: 1.6 }, uFloorLight: { value: 1 }, uEnvRot: { value: 0 }, uEnvGain: { value: 1 }, uEnvMaxLod: { value: 0 }, uSun: { value: new THREE.Vector3() },
+    uSteps: { value: 160 }, uView: { value: 0 }
+  },
+  depthTest: false, depthWrite: false
+});
+const dispMat = new THREE.ShaderMaterial({
+  vertexShader: vs, fragmentShader: document.getElementById('display').textContent,
+  uniforms: { uTex: { value: null }, uExposure: { value: 1 }, uTone: { value: 1 }, uGamma: { value: 1 }, uRaw: { value: 0 } },
+  depthTest: false, depthWrite: false
+});
+const traceScene = new THREE.Scene(); traceScene.add(new THREE.Mesh(quad, traceMat));
+const dispScene = new THREE.Scene(); dispScene.add(new THREE.Mesh(quad, dispMat));
+
+let rtA, rtB, frame = 0;
+const rtOpts = {
+  type: gl2 ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat,
+  minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false
+};
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  const w = Math.max(64, Math.round(innerWidth * DPR * P.scale)), h = Math.max(64, Math.round(innerHeight * DPR * P.scale));
+  if (rtA) { rtA.dispose(); rtB.dispose(); }
+  rtA = new THREE.WebGLRenderTarget(w, h, rtOpts);
+  rtB = new THREE.WebGLRenderTarget(w, h, rtOpts);
+  traceMat.uniforms.uRes.value.set(w, h);
+  reset();
+}
+function reset() { frame = 0; }
+
+/* orbit camera */
+const orb = { yaw: 0.42, pitch: 0.2, dist: 5.4 };
+const ptrs = new Map(); let pinch = 0;
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+cv.addEventListener('pointerup', e => { ptrs.delete(e.pointerId); pinch = 0; });
+cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch = 0; });
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  if (ptrs.size === 1) {
+    orb.yaw -= (e.clientX - p.x) * 0.006;
+    orb.pitch = Math.min(1.45, Math.max(0.03, orb.pitch + (e.clientY - p.y) * 0.005));
+    reset();
+  }
+  p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) { orb.dist = Math.min(14, Math.max(2, orb.dist * pinch / d)); reset(); }
+    pinch = d;
+  }
+});
+cv.addEventListener('wheel', e => { e.preventDefault(); orb.dist = Math.min(14, Math.max(2, orb.dist * Math.exp(e.deltaY * 0.001))); reset(); }, { passive: false });
+
+/* controls */
+const gui = new lil.GUI({ title: 'Realism' });
+const onC = () => reset();
+const tech = gui.addFolder('Techniques');
+[['pbr', 'PBR (GGX)'], ['shadows', 'Shadows'], ['soft', 'Soft shadows'], ['ao', 'Ambient occlusion'], ['sky', 'Sky light'],
+ ['refl', 'Reflections'], ['tex', 'Surface detail'], ['fog', 'Fog'], ['tone', 'Tone mapping'], ['gamma', 'Gamma'],
+ ['accum', 'Accumulate'], ['dof', 'Depth of field'], ['pt', 'Path tracing']].forEach(([k, n]) => tech.add(P, k).name(n).onChange(onC));
+tech.controllers.find(c => c.property === 'pt').onChange(v => { if (v && P.samples < 1024) { P.samples = 1024; gui.controllersRecursive().forEach(c => c.updateDisplay()); } reset(); });
+tech.add(P, 'bounces', 1, 8, 1).name('Bounces').onChange(onC);
+const sc = gui.addFolder('Scene');
+sc.add(P, 'blend', 0, 0.8, 0.01).name('Smooth blend').onChange(onC);
+sc.add(P, 'sunH', 4, 85, 1).name('Sun height').onChange(onC);
+sc.add(P, 'sunA', -180, 180, 1).name('Sun direction').onChange(onC);
+sc.add(P, 'steelR', 0.03, 0.9, 0.01).name('Steel roughness').onChange(onC);
+sc.add(P, 'glazeR', 0.02, 0.9, 0.01).name('Glaze roughness').onChange(onC);
+sc.addColor(P, 'glaze').name('Glaze colour').onChange(onC);
+sc.add(P, 'animate').name('Animate').onChange(onC);
+const hd = gui.addFolder('HDRI');
+const hdriCtl = hd.add(P, 'hdri').name('Use HDRI').onChange(onC).disable();
+hd.add(P, 'envRot', -180, 180, 1).name('Rotation').onChange(onC);
+hd.add(P, 'envGain', 0, 4, 0.01).name('Strength').onChange(onC);
+hd.add(P, 'ground').name('Ground from photo').onChange(onC);
+hd.add(P, 'groundH', 0.3, 10, 0.05).name('Camera height').onChange(onC);
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.hdr' });
+picker.addEventListener('change', () => picker.files[0] && loadHDR(picker.files[0]));
+hd.add({ load: () => picker.click() }, 'load').name('Load .hdr');
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadHDR(f); });
+let env = null;
+async function loadHDR(file) {
+  spp.textContent = 'Loading ' + file.name;
+  try {
+    const r = HDR.prep(HDR.parse(await file.arrayBuffer()));
+    const t = new THREE.DataTexture(r.data, r.W, r.H, THREE.RGBAFormat, THREE.HalfFloatType);
+    Object.assign(t, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping, flipY: false, needsUpdate: true });
+    if (env) env.tex.dispose();
+    env = { tex: t, ...r };
+    hdriCtl.enable(); P.hdri = true; P.sky = true; gui.controllersRecursive().forEach(c => c.updateDisplay());
+    reset();
+  } catch (e) { showErr(e.message); }
+  shown = -1;
+}
+const ca = gui.addFolder('Camera');
+ca.add(P, 'exposure', 0.2, 3, 0.01).name('Exposure');
+ca.add(P, 'aperture', 0.005, 0.25, 0.005).name('Aperture').onChange(onC);
+ca.add(P, 'view', Object.keys(VIEWS)).name('View').onChange(onC);
+const q = gui.addFolder('Quality');
+q.add(P, 'scale', 0.3, 1, 0.01).name('Render scale').onFinishChange(resize);
+q.add(P, 'steps', 32, 400, 1).name('Max steps').onChange(onC);
+q.add(P, 'samples', 16, 2048, 1).name('Samples').onChange(onC);
+const setAll = src => { Object.assign(P, src); gui.controllersRecursive().forEach(c => c.updateDisplay()); resize(); };
+gui.add({ raw: () => setAll({ pt: false, pbr: false, shadows: false, soft: false, ao: false, sky: false, refl: false, tex: false, fog: false, tone: false, gamma: false, accum: false, dof: false }) }, 'raw').name('Raw SDF');
+gui.add({ all: () => setAll({ ...defaults, hdri: !!env }) }, 'all').name('All on');
+if (innerWidth < 700) gui.close();
+
+const spp = document.getElementById('spp');
+const col = new THREE.Color();
+const clock = new THREE.Clock();
+let shown = -1;
+
+function uniforms() {
+  const u = traceMat.uniforms;
+  const cp = Math.cos(orb.pitch), tgt = u.uCamTarget.value;
+  u.uCamPos.value.set(tgt.x + Math.sin(orb.yaw) * cp * orb.dist, tgt.y + Math.sin(orb.pitch) * orb.dist, tgt.z + Math.cos(orb.yaw) * cp * orb.dist);
+  const useEnv = P.hdri && env;
+  u.uHDRI.value = useEnv ? 1 : 0;
+  if (useEnv) {
+    const rot = P.envRot / 360, ph = (env.sunU - 0.5 - rot) * 2 * Math.PI, y = Math.cos(Math.PI * env.sunV), r = Math.sqrt(Math.max(0, 1 - y * y));
+    u.uSunDir.value.set(r * Math.cos(ph), y, r * Math.sin(ph)).normalize();
+    u.uSun.value.set(env.sunE[0], env.sunE[1], env.sunE[2]).multiplyScalar(P.envGain);
+    u.uGround.value = P.ground ? 1 : 0; u.uGroundH.value = P.groundH;
+    u.uFloorLight.value = (env.amb + (0.2126 * env.sunE[0] + 0.7152 * env.sunE[1] + 0.0722 * env.sunE[2]) * Math.max(u.uSunDir.value.y, 0) / Math.PI) * P.envGain;
+    u.uEnv.value = env.tex; u.uEnvRot.value = rot; u.uEnvGain.value = P.envGain; u.uEnvMaxLod.value = env.maxLod;
+  } else {
+    const h = P.sunH * Math.PI / 180, a = P.sunA * Math.PI / 180;
+    u.uSunDir.value.set(Math.cos(h) * Math.sin(a), Math.sin(h), Math.cos(h) * Math.cos(a)).normalize();
+    u.uSun.value.set(1, 0.92, 0.8).multiplyScalar(5);
+  }
+  col.set(P.glaze).convertSRGBToLinear(); u.uGlaze.value.set(col.r, col.g, col.b);
+  u.uBlend.value = P.blend; u.uSteelRough.value = P.steelR; u.uGlazeRough.value = P.glazeR; u.uAperture.value = P.aperture;
+  u.uMorph.value = P.animate ? Math.sin(clock.getElapsedTime() * 1.3) : 0;
+  for (const [k, n] of [['pbr', 'uPBR'], ['shadows', 'uShadows'], ['soft', 'uSoft'], ['ao', 'uAO'], ['sky', 'uSky'], ['refl', 'uRefl'], ['tex', 'uTex'], ['fog', 'uFog'], ['accum', 'uAccum'], ['dof', 'uDOF']]) u[n].value = P[k] ? 1 : 0;
+  if (P.pt) u.uAccum.value = 1;
+  const wantPT = P.pt && !VIEWS[P.view];       // path tracer is its own shader variant, built on first use
+  if (wantPT !== ('PATH_TRACE' in traceMat.defines)) { traceMat.defines = wantPT ? { PATH_TRACE: 1 } : {}; traceMat.needsUpdate = true; reset(); }
+  u.uBounces.value = P.bounces;
+  u.uSteps.value = P.steps; u.uView.value = VIEWS[P.view];
+  const d = dispMat.uniforms;
+  d.uExposure.value = P.exposure; d.uTone.value = P.tone ? 1 : 0; d.uGamma.value = P.gamma ? 1 : 0; d.uRaw.value = VIEWS[P.view] ? 1 : 0;
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (P.animate) reset();
+  uniforms();
+  const acc = P.accum || P.pt, max = acc ? P.samples : 1;
+  if (frame < max) {
+    traceMat.uniforms.uFrame.value = frame;
+    traceMat.uniforms.uPrev.value = rtA.texture;
+    renderer.setRenderTarget(rtB);
+    renderer.render(traceScene, cam);
+    [rtA, rtB] = [rtB, rtA];
+    frame++;
+  }
+  renderer.setRenderTarget(null);
+  dispMat.uniforms.uTex.value = rtA.texture;
+  renderer.render(dispScene, cam);
+  if (shown !== frame) { shown = frame; spp.textContent = acc ? `${frame} / ${P.samples} samples` : ''; }
+}
+addEventListener('resize', resize);
+resize();
+loop();
+}
+</script>
+</body>
+</html>
