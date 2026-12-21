@@ -27,6 +27,7 @@ canvas:active{cursor:grabbing}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
 <script id="vs" type="x-shader">
@@ -219,7 +220,8 @@ vec3 sunDisk(vec3 rd){ return uSun/max(dot(uSun,vec3(0.333)),1e-4)*smoothstep(0.
 
 /* ---------- materials ---------- */
 struct Mat { vec3 alb; float rough; float metal; };
-vec4 matRow(int slot, int k){ return texelFetch(uMat, ivec2(slot*4+k, 0), 0); }
+vec4 matRow(int slot, int k){ return texelFetch(uMat, ivec2(slot*6+k, 0), 0); }
+
 
 Mat sdfMat(vec3 p, float id){
   Mat m;
@@ -264,32 +266,38 @@ vec3 boxNormal(int layer, vec3 p, vec3 n, vec3 w, float lod, float strength){   
 }
 
 /* Surface of an imported-model hit: position, shading normal, material, slot.
-   Material rows (4 texels per slot):
+   Material rows (6 texels per slot):
    0: base colour (linear) + roughness
    1: metalness, albedo layer, ORM layer (G rough, B metal), normal layer   (-1 = none)
    2: pattern (0 none 1 brushed 2 wood 3 marble 4 stone 5 fabric), pattern scale, normal strength, box mapping (0/1)
-   3: second colour (patterns) + texture scale */
+   3: second colour (patterns) + texture scale
+   4: UV offset u, v, rotation (radians), flip V
+   5: UV repeat u, v, highlight (0/1) */
 void meshSurface(Hit h, vec3 rd, out vec3 n, out Mat m, out int slot){
   int tw = textureSize(uTri,0).x, b = h.tri*8;
   vec4 t0=texelFetch(uTri,tix(b,tw),0), t1=texelFetch(uTri,tix(b+1,tw),0), t2=texelFetch(uTri,tix(b+2,tw),0);
   vec4 t3=texelFetch(uTri,tix(b+3,tw),0), t4=texelFetch(uTri,tix(b+4,tw),0), t5=texelFetch(uTri,tix(b+5,tw),0), t6=texelFetch(uTri,tix(b+6,tw),0);
   vec3 w = vec3(1.0-h.bc.x-h.bc.y, h.bc.x, h.bc.y);
-  vec2 uv0 = vec2(t1.w, t2.w), uv1 = vec2(t3.w, t4.w), uv2 = t6.xy;
-  vec2 uv = uv0*w.x + uv1*w.y + uv2*w.z;
   vec3 e1 = t1.xyz-t0.xyz, e2 = t2.xyz-t0.xyz;
   vec3 ng = normalize(cross(e1,e2));
   vec3 nObj = t3.xyz*w.x + t4.xyz*w.y + t5.xyz*w.z;
   nObj = dot(nObj,nObj) > 1e-8 ? normalize(nObj) : ng;
   vec3 pObj = t0.xyz*w.x + t1.xyz*w.y + t2.xyz*w.z;
   slot = int(t0.w);
-  vec4 r0 = matRow(slot,0), r1 = matRow(slot,1), r2 = matRow(slot,2), r3 = matRow(slot,3);
+  vec4 r0 = matRow(slot,0), r1 = matRow(slot,1), r2 = matRow(slot,2), r3 = matRow(slot,3), r4 = matRow(slot,4), r5 = matRow(slot,5);
+  // UV transform: flip V, rotate, repeat, offset (same order as three.js)
+  float fy = r4.w > 0.5 ? -1.0 : 1.0, cr = cos(r4.z), sr = sin(r4.z);
+  mat2 Mt = mat2(cr*r5.x, -sr*r5.y, sr*r5.x, cr*r5.y);
+  vec2 uv0 = vec2(t1.w, t2.w), uvr = uv0*w.x + vec2(t3.w, t4.w)*w.y + t6.xy*w.z;
+  vec2 uv = Mt*vec2(uvr.x, fy*uvr.y + max(-fy, 0.0)) + r4.xy;
+  vec2 du1 = Mt*((vec2(t3.w, t4.w)-uv0)*vec2(1.0, fy)), du2 = Mt*((t6.xy-uv0)*vec2(1.0, fy));
   m.alb = r0.rgb; m.rough = r0.a; m.metal = r1.x;
   int la = int(r1.y), lo = int(r1.z), ln = int(r1.w);
   bool box = r2.w > 0.5;
   float scale = max(r3.w, 1e-4);
   // texture LOD from the pixel footprint
   float foot = h.t/(uRes.y*0.95);
-  float dens = box ? scale : sqrt(max(length(cross(vec3(uv1-uv0,0.0), vec3(uv2-uv0,0.0))),1e-12)/max(length(cross(e1,e2))*uModelScale*uModelScale,1e-12))*scale;
+  float dens = box ? scale : sqrt(max(length(cross(vec3(du1,0.0), vec3(du2,0.0))),1e-12)/max(length(cross(e1,e2))*uModelScale*uModelScale,1e-12))*scale;
   float lod = max(log2(max(foot*dens*uTexSize,1e-6)), 0.0);
   vec3 pTex = pObj*uModelScale*scale;
   vec3 bw = abs(nObj); bw = pow(bw, vec3(4.0)); bw /= (bw.x+bw.y+bw.z);
@@ -299,7 +307,7 @@ void meshSurface(Hit h, vec3 rd, out vec3 n, out Mat m, out int slot){
   if(ln >= 0 && uTex > 0.5){
     if(box) nObj = boxNormal(ln, pTex, nObj, bw, lod, abs(r2.z));
     else {
-      vec2 d1 = uv1-uv0, d2 = uv2-uv0; float dt = d1.x*d2.y - d1.y*d2.x;
+      vec2 d1 = du1, d2 = du2; float dt = d1.x*d2.y - d1.y*d2.x;
       if(abs(dt) > 1e-12){
         vec3 T = normalize((e1*d2.y - e2*d1.y)/dt); T = normalize(T - nObj*dot(nObj,T));
         vec3 B = cross(nObj, T); if(dot(B, (e2*d1.x - e1*d2.x)/dt) < 0.0) B = -B;
@@ -429,7 +437,7 @@ void main(){
     else { n = calcNormal(p); m = sdfMat(p, h.id); }
     if(depth==0){
       firstT = h.t;
-      selHit = h.id > MESH_ID-0.5 && slot == uSel;
+      selHit = h.id > MESH_ID-0.5 && matRow(slot,5).z > 0.5;
       if(uView==1){ col = n*0.5+0.5; done=true; continue; }
       if(uView==3){ col = vec3(exp(-h.t*0.22)); done=true; continue; }
     }
@@ -812,8 +820,9 @@ const floatTex = (data, w, h) => {
   t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
 };
 const MAX_SLOTS = 256;
-const matData = new Float32Array(MAX_SLOTS * 4 * 4);
-const matTex = floatTex(matData, MAX_SLOTS * 4, 1);
+const ROWS = 6;                       // texels per material slot, see trace shader
+const matData = new Float32Array(MAX_SLOTS * ROWS * 4);
+const matTex = floatTex(matData, MAX_SLOTS * ROWS, 1);
 const emptyArr = () => { const t = new THREE.DataTexture2DArray(new Uint8Array([255, 255, 255, 255]), 1, 1, 1); t.needsUpdate = true; return t; };
 
 const traceMat = new THREE.ShaderMaterial({
@@ -863,8 +872,11 @@ const linToSrgb = c => c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4)
 const hexToLin = h => { const c = new THREE.Color(h); return [srgbToLin(c.r), srgbToLin(c.g), srgbToLin(c.b)]; };
 const linToHex = a => '#' + a.map(v => Math.round(Math.min(1, Math.max(0, linToSrgb(v))) * 255).toString(16).padStart(2, '0')).join('');
 /* material: c colour (linear), r roughness, m metalness, pat pattern, c2 second colour, s scale,
-   ns normal strength (negative flips green), box mapping, la/lo/ln texture layers (objects or null) */
-const mat = o => Object.assign({ c: [0.8, 0.8, 0.8], r: 0.5, m: 0, pat: 0, c2: [0, 0, 0], s: 1, ns: 1, box: 1, la: null, lo: null, ln: null }, o);
+   ns normal strength (negative flips green), box mapping,
+   maps A colour / R roughness / M metalness / N normal (image sources or null) with on-off flags use{A,R,M,N},
+   uv transform {ou, ov offset, rot degrees, flip V, ru, rv repeat} */
+const mat = o => Object.assign({ c: [0.8, 0.8, 0.8], r: 0.5, m: 0, pat: 0, c2: [0, 0, 0], s: 1, ns: 1, box: 1,
+  A: null, R: null, M: null, N: null, use: { A: true, R: true, M: true, N: true }, uv: { ou: 0, ov: 0, rot: 0, flip: false, ru: 1, rv: 1 } }, o);
 const LIB = [
   mat({ name: 'Gold', c: [1.0, 0.766, 0.336], r: 0.18, m: 1 }),
   mat({ name: 'Brass', c: [0.91, 0.78, 0.42], r: 0.25, m: 1 }),
@@ -884,7 +896,7 @@ const LIB = [
   mat({ name: 'Clay', c: [0.6, 0.33, 0.2], r: 0.8 }),
   mat({ name: 'Fabric', c: [0.25, 0.28, 0.35], r: 0.95, pat: 5 })
 ];
-const clone = m => Object.assign({}, m, { c: m.c.slice(), c2: m.c2.slice() });
+const clone = m => Object.assign({}, m, { c: m.c.slice(), c2: m.c2.slice(), use: Object.assign({}, m.use), uv: Object.assign({}, m.uv) });
 
 /* texture layers: {data: Uint8Array(S*S*4) at size S, idx}; only layers in use are uploaded */
 let TEX = 1024;
@@ -916,17 +928,40 @@ function uploadLayers(used) {
 }
 let layerIds = 0;
 const L = o => Object.assign(o, { id: ++layerIds });
+/* an image source for one map; ch = channel read for roughness / metalness (glTF packs them in G and B) */
+let srcIds = 0;
+const S = (img, flipY, ch = 0) => ({ img, flipY, ch, id: ++srcIds });
+const layerCache = new Map();
+function imgLayer(s) { const k = 'i' + s.id; if (!layerCache.has(k)) layerCache.set(k, L(newLayer(s.img, s.flipY))); return layerCache.get(k); }
+function ormLayer(r, m) {                 // roughness in G, metalness in B, as the shader reads them
+  if (!r && !m) return null;
+  if (r && m && r.img === m.img && r.flipY === m.flipY && r.ch === 1 && m.ch === 2) return imgLayer(r);
+  const k = 'o' + (r ? r.id : '-') + '|' + (m ? m.id : '-');
+  if (!layerCache.has(k)) layerCache.set(k, L({ build: size => {
+    const a = r ? drawLayer(r.img, r.flipY, size) : null, b = m ? drawLayer(m.img, m.flipY, size) : null;
+    const out = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < out.length; i += 4) { out[i] = 255; out[i + 1] = a ? a[i + r.ch] : 255; out[i + 2] = b ? b[i + m.ch] : 255; out[i + 3] = 255; }
+    return out; } }));
+  return layerCache.get(k);
+}
+const layersOf = m => ({
+  la: m.A && m.use.A ? imgLayer(m.A) : null,
+  lo: ormLayer(m.R && m.use.R ? m.R : null, m.M && m.use.M ? m.M : null),
+  ln: m.N && m.use.N ? imgLayer(m.N) : null
+});
+const hasMaps = m => !!(m.A || m.R || m.M || m.N);
 
 /* ---------------- imported model ---------------- */
 let model = null;            // { name, packed, slots: [{name, orig, cur, libName}], base }
 function commitMaterials() {
   if (!model) return;
-  const used = [];
-  for (const s of model.slots) for (const k of ['la', 'lo', 'ln']) if (s.cur[k] && !used.includes(s.cur[k])) used.push(s.cur[k]);
+  const used = [], lays = model.slots.map(s => layersOf(s.cur)), hl = linked();
+  for (const l of lays) for (const k of ['la', 'lo', 'ln']) if (l[k] && !used.includes(l[k])) used.push(l[k]);
   uploadLayers(used);
   model.slots.forEach((s, i) => {
-    const m = s.cur, o = i * 16, idx = l => l ? used.indexOf(l) : -1;
-    matData.set([m.c[0], m.c[1], m.c[2], m.r, m.m, idx(m.la), idx(m.lo), idx(m.ln), m.pat, m.s, m.ns, m.box ? 1 : 0, m.c2[0], m.c2[1], m.c2[2], m.s], o);
+    const m = s.cur, l = lays[i], u = m.uv, o = i * ROWS * 4, idx = x => x ? used.indexOf(x) : -1;
+    matData.set([m.c[0], m.c[1], m.c[2], m.r, m.m, idx(l.la), idx(l.lo), idx(l.ln), m.pat, m.s, m.ns, m.box ? 1 : 0, m.c2[0], m.c2[1], m.c2[2], m.s,
+      u.ou, u.ov, u.rot * Math.PI / 180, u.flip ? 1 : 0, u.ru, u.rv, hl.includes(i) && P.highlight ? 1 : 0, 0], o);
   });
   matTex.needsUpdate = true;
   reset();
@@ -936,14 +971,17 @@ function slotFromMaterial(mt, hasUV) {
   const c = mt && mt.color ? [mt.color.r, mt.color.g, mt.color.b] : [0.75, 0.75, 0.75];   // three keeps colours linear
   const m = mat({ c, r: mt && mt.roughness !== undefined ? mt.roughness : (mt && mt.shininess !== undefined ? Math.sqrt(2 / (mt.shininess + 2)) : 0.5),
     m: mt && mt.metalness !== undefined ? mt.metalness : 0, box: hasUV ? 0 : 1, s: 1 });
-  if (mt && mt.map && mt.map.image) m.la = L(newLayer(mt.map.image, mt.map.flipY));
-  const orm = mt && (mt.roughnessMap || mt.metalnessMap);
-  if (orm && orm.image) m.lo = L(newLayer(orm.image, orm.flipY));
-  if (mt && mt.normalMap && mt.normalMap.image) {
-    m.ln = L(newLayer(mt.normalMap.image, mt.normalMap.flipY));
+  if (!mt) return m;
+  if (mt.map && mt.map.image) m.A = S(mt.map.image, mt.map.flipY);
+  if (mt.roughnessMap && mt.roughnessMap.image) m.R = S(mt.roughnessMap.image, mt.roughnessMap.flipY, 1);   // glTF: G = roughness
+  if (mt.metalnessMap && mt.metalnessMap.image) m.M = S(mt.metalnessMap.image, mt.metalnessMap.flipY, 2);   // glTF: B = metalness
+  if (mt.normalMap && mt.normalMap.image) {
+    m.N = S(mt.normalMap.image, mt.normalMap.flipY);
     const s = mt.normalScale ? mt.normalScale.x : 1;
     m.ns = mt.normalMap.flipY ? s : -s;                // glTF images run top-down, so green flips
   }
+  const t = mt.map || mt.normalMap || mt.roughnessMap || mt.metalnessMap;   // texture offset / rotation / repeat (KHR_texture_transform)
+  if (t) m.uv = { ou: t.offset.x, ov: t.offset.y, rot: t.rotation * 180 / Math.PI, flip: false, ru: t.repeat.x, rv: t.repeat.y };
   return m;
 }
 
@@ -999,6 +1037,7 @@ function importObject(root, name) {
     const orig = slotFromMaterial(s.mt, s.hasUV);
     return { name: nmx, orig, cur: clone(orig), libName: 'Original' };
   }) };
+  groupSimilar(model.slots);
   P.demo = false; P.moveX = 0; P.moveZ = 0; P.turn = 0;
   u.uHasMesh.value = 1; u.uNodes.value = packed.bvh.count;
   selectSlot(-1);
@@ -1006,6 +1045,23 @@ function importObject(root, name) {
   commitMaterials();
   gui.controllersRecursive().forEach(c => c.updateDisplay());
   setInfo();
+}
+
+/* parts count as similar when they started with the same look (colour or texture, roughness, metalness)
+   or the same material name apart from a number suffix (Wood, Wood.001, Wood_2) */
+const imgIds = new WeakMap(); let imgN = 0;
+const imgId = s => { if (!s) return '-'; if (!imgIds.has(s.img)) imgIds.set(s.img, ++imgN); return imgIds.get(s.img) + ':' + s.ch; };
+function groupSimilar(slots) {
+  const look = slots.map(s => { const m = s.orig; return [m.A ? imgId(m.A) : linToHex(m.c), Math.round(m.r * 20), Math.round(m.m * 20), imgId(m.N), imgId(m.R)].join('|'); });
+  const base = slots.map(s => s.name.toLowerCase().replace(/([ ._-]*\d+)+$/, '').trim());
+  const generic = n => !n || /^(material|mat|default|part|stl|none|untitled|lambert|phong|standard)$/.test(n);
+  slots.forEach((s, i) => { s.similar = slots.map((_, j) => j).filter(j => look[j] === look[i] || (!generic(base[i]) && base[j] === base[i])); });
+}
+const linked = () => !model || sel < 0 ? [] : ui.similar ? model.slots[sel].similar : [sel];
+/* after the selected part's material changes, copy it to its similar parts when that switch is on */
+function changed() {
+  if (model && sel >= 0 && ui.similar) { const src = model.slots[sel]; for (const j of src.similar) if (j !== sel) { model.slots[j].cur = clone(src.cur); model.slots[j].libName = src.libName; } }
+  commitMaterials();
 }
 
 function modelMatrix() {
@@ -1017,71 +1073,99 @@ function modelMatrix() {
 }
 
 /* ---------------- file loading ---------------- */
-const loaders = {};
-function gltfLoader() {
-  if (loaders.gltf) return loaders.gltf;
-  const l = new THREE.GLTFLoader();
+/* Loaders resolve the files dropped together with a model (.bin, .mtl, textures) by file name */
+function fileManager(extra) {
+  const urls = new Map(), made = [];
+  for (const f of extra) { const u = URL.createObjectURL(f); made.push(u); urls.set(f.name.toLowerCase(), u); }
+  const m = new THREE.LoadingManager();
+  m.setURLModifier(url => {
+    if (/^(blob:|data:)/.test(url)) return url;
+    const name = decodeURIComponent(url.split(/[\\/]/).pop().split('?')[0]).toLowerCase();
+    return urls.get(name) || url;
+  });
+  m.done = () => made.forEach(u => URL.revokeObjectURL(u));
+  return m;
+}
+function gltfLoader(manager) {
+  const l = new THREE.GLTFLoader(manager);
   if (window.MeshoptDecoder) l.setMeshoptDecoder(MeshoptDecoder);
   if (THREE.DRACOLoader) { const d = new THREE.DRACOLoader(); d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); l.setDRACOLoader(d); }
-  return loaders.gltf = l;
+  return l;
+}
+/* wait (up to 15 s) until every texture the materials point to has its image */
+async function texturesReady(root) {
+  const tex = [];
+  root.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => {
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (mt[k]) tex.push(mt[k]); }); });
+  const ready = t => t.image && (t.image.complete === undefined || t.image.complete) && (t.image.width || t.image.naturalWidth);
+  for (let i = 0; i < 300 && !tex.every(ready); i++) await new Promise(r => setTimeout(r, 50));
 }
 const status = t => { info.textContent = t; };
-async function loadModelFile(file) {
+async function loadModelFile(file, extra = []) {
   const ext = file.name.split('.').pop().toLowerCase();
   status('Loading ' + file.name);
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+  const manager = fileManager(extra);
   try {
     const buf = await file.arrayBuffer();
     let root;
-    if (ext === 'glb' || ext === 'gltf') root = await new Promise((res, rej) => gltfLoader().parse(buf, '', g => res(g.scene), rej));
-    else if (ext === 'obj') root = new THREE.OBJLoader().parse(new TextDecoder().decode(buf));
+    if (ext === 'glb' || ext === 'gltf') root = await new Promise((res, rej) => gltfLoader(manager).parse(buf, '', g => res(g.scene), rej));
+    else if (ext === 'obj') {
+      const ol = new THREE.OBJLoader(manager), mtl = extra.find(f => /\.mtl$/i.test(f.name));
+      if (mtl && THREE.MTLLoader) { const mats = new THREE.MTLLoader(manager).parse(await mtl.text(), ''); mats.preload(); ol.setMaterials(mats); }
+      root = ol.parse(new TextDecoder().decode(buf));
+    }
     else if (ext === 'stl') { const g = new THREE.STLLoader().parse(buf); root = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xbfbfbf, roughness: 0.35, metalness: 0, name: 'STL' })); }
     else throw new Error('Unsupported file: ' + file.name);
+    await texturesReady(root);
     status('Indexing triangles');
     await new Promise(r => setTimeout(r, 0));
     importObject(root, file.name);
   } catch (e) { showErr((e && e.message) || String(e)); setInfo(); }
+  manager.done();
 }
 /* texture set: images named like oak_albedo / oak_rough / oak_normal_gl become one library material */
-async function loadTextureSet(files) {
-  const kind = n => { n = n.toLowerCase();
-    if (/(arm|orm)\b|_arm|_orm/.test(n)) return 'orm';
-    if (/norm|nrm|_nor/.test(n)) return 'normal';
-    if (/rough/.test(n)) return 'rough';
-    if (/metal/.test(n)) return 'metal';
-    if (/(albedo|basecolou?r|diff|_col|color|colour)/.test(n)) return 'albedo';
-    if (/(ao|occlusion|disp|height|bump)/.test(n)) return 'skip';
-    return 'albedo'; };
-  const imgs = {};
-  let base = '';
+const mapKind = n => { n = n.toLowerCase();
+  if (/(arm|orm)\b|_arm|_orm/.test(n)) return 'orm';
+  if (/norm|nrm|_nor/.test(n)) return 'normal';
+  if (/rough/.test(n)) return 'rough';
+  if (/metal/.test(n)) return 'metal';
+  if (/(albedo|basecolou?r|diff|_col|color|colour)/.test(n)) return 'albedo';
+  if (/(ao|occlusion|disp|height|bump)/.test(n)) return 'skip';
+  return 'albedo'; };
+/* put image files into a material's maps, by file name */
+async function filesToMaps(m, files, force) {
+  let n = 0;
   for (const f of files) {
-    const k = kind(f.name); if (k === 'skip') continue;
-    imgs[k] = { bmp: await createImageBitmap(f), dx: /dx/i.test(f.name) };
-    if (!base) base = f.name.replace(/\.[^.]+$/, '').replace(/[_\- .]?(albedo|basecolou?r|diff(use)?|col(ou?r)?|rough(ness)?|metal(lic|ness)?|nor(mal)?(_?gl|_?dx)?|nrm|arm|orm|ao|disp|height|\d+k)+$/i, '').replace(/[_\- .]+$/, '');
+    const k = force || mapKind(f.name); if (k === 'skip') continue;
+    const img = await createImageBitmap(f);
+    if (k === 'albedo') { m.A = S(img, false); m.use.A = true; m.c = [1, 1, 1]; }
+    else if (k === 'orm') { m.R = S(img, false, 1); m.M = S(img, false, 2); m.use.R = m.use.M = true; m.r = 1; m.m = 1; }
+    else if (k === 'rough') { m.R = S(img, false, 0); m.use.R = true; m.r = 1; }
+    else if (k === 'metal') { m.M = S(img, false, 0); m.use.M = true; m.m = 1; }
+    else if (k === 'normal') { m.N = S(img, false); m.use.N = true; m.ns = /dx/i.test(f.name) ? -1 : 1; }
+    n++;
   }
-  if (!Object.keys(imgs).length) return;
+  return n;
+}
+/* texture set: images named like oak_albedo / oak_rough / oak_normal become one library material */
+async function loadTextureSet(files) {
+  let base = '';
+  for (const f of files) if (!base && mapKind(f.name) !== 'skip')
+    base = f.name.replace(/\.[^.]+$/, '').replace(/[_\- .]?(albedo|basecolou?r|diff(use)?|col(ou?r)?|rough(ness)?|metal(lic|ness)?|nor(mal)?(_?gl|_?dx)?|nrm|arm|orm|ao|disp|height|\d+k)+$/i, '').replace(/[_\- .]+$/, '');
   let nm = base || 'Texture set';
   for (let k = 2; LIB.some(x => x.name === nm); k++) nm = (base || 'Texture set') + ' ' + k;
-  const m = mat({ name: nm, c: [1, 1, 1], r: 1, m: imgs.metal || imgs.orm ? 1 : 0, box: 1, s: 1 });
-  if (imgs.albedo) m.la = L(newLayer(imgs.albedo.bmp, false));
-  if (imgs.orm) m.lo = L(newLayer(imgs.orm.bmp, false));
-  else if (imgs.rough || imgs.metal) {
-    const r = imgs.rough, mm = imgs.metal;
-    m.lo = L({ build: size => {
-      const a = r ? drawLayer(r.bmp, false, size) : null, b = mm ? drawLayer(mm.bmp, false, size) : null;
-      const out = new Uint8ClampedArray(size * size * 4);
-      for (let i = 0; i < out.length; i += 4) { out[i] = 255; out[i + 1] = a ? a[i] : 255; out[i + 2] = b ? b[i] : 255; out[i + 3] = 255; }
-      return out; } });
-  }
-  if (imgs.normal) {
-    const nb = imgs.normal;
-    m.ln = L(nb.dx ? { build: size => { const px = drawLayer(nb.bmp, false, size); for (let i = 1; i < px.length; i += 4) px[i] = 255 - px[i]; return px; } } : newLayer(nb.bmp, false));
-    m.ns = 1;
-  }
+  const m = mat({ name: nm, c: [1, 1, 1], r: 1, m: 0, box: 1, s: 1 });
+  if (!(await filesToMaps(m, files))) return;
   LIB.push(m);
   refreshMatList();
   if (model && sel >= 0) assign(sel, m.name);
   setInfo();
+}
+/* images dropped while a part is selected fix that part's maps; otherwise they become a library material */
+async function dropImages(files) {
+  if (model && sel >= 0) { if (await filesToMaps(model.slots[sel].cur, files)) { changed(); syncEdit(); } }
+  else await loadTextureSet(files);
 }
 async function handleFiles(list) {
   const files = [...list];
@@ -1089,8 +1173,8 @@ async function handleFiles(list) {
   const mdl = files.find(f => /\.(glb|gltf|obj|stl)$/i.test(f.name));
   const imgs = files.filter(f => /\.(png|jpe?g|webp|bmp)$/i.test(f.name));
   if (hdr) await loadHDR(hdr);
-  if (mdl) await loadModelFile(mdl);
-  if (imgs.length) await loadTextureSet(imgs);
+  if (mdl) await loadModelFile(mdl, files.filter(f => f !== mdl && f !== hdr));   // images dropped with a model are its textures
+  else if (imgs.length) await dropImages(imgs);
 }
 
 /* ---------------- orbit camera + picking ---------------- */
@@ -1140,8 +1224,8 @@ function pick(e) {
 const gui = new lil.GUI({ title: 'Realism' });
 const onC = () => reset();
 const mdl = gui.addFolder('Model');
-const pickModel = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj,.stl' });
-pickModel.addEventListener('change', () => pickModel.files[0] && loadModelFile(pickModel.files[0]));
+const pickModel = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj,.stl,.mtl,.bin,image/*', multiple: true });
+pickModel.addEventListener('change', () => { pickModel.files.length && handleFiles(pickModel.files); pickModel.value = ''; });
 mdl.add({ f: () => pickModel.click() }, 'f').name('Load model');
 mdl.add(P, 'size', 0.2, 12, 0.05).name('Size').onChange(onC);
 mdl.add(P, 'turn', -180, 180, 1).name('Turn').onChange(onC);
@@ -1150,9 +1234,10 @@ mdl.add(P, 'moveZ', -6, 6, 0.01).name('Move Z').onChange(onC);
 mdl.add(P, 'demo').name('Demo shapes').onChange(onC);
 
 const mf = gui.addFolder('Materials');
-const ui = { part: '', material: 'Original', colour: '#cccccc', rough: 0.5, metal: 0, scale: 1, box: true };
+const ui = { similar: true, part: '', material: 'Original', colour: '#cccccc', rough: 0.5, metal: 0, scale: 1, box: true,
+  mapA: 'Off', mapR: 'Off', mapM: 'Off', mapN: 'Off', nstr: 1, flipG: false, rot: 0, ou: 0, ov: 0, flipV: false };
 let partCtl, matCtl, sel = -1;
-const editCtls = [];
+const editCtls = [], uvOnly = [];
 function refreshPartList() {
   const names = model ? model.slots.map(s => s.name) : [];
   ui.part = sel >= 0 && model ? model.slots[sel].name : '';
@@ -1164,33 +1249,72 @@ function refreshMatList() {
 }
 function syncEdit() {
   const s = model && sel >= 0 ? model.slots[sel] : null;
-  if (s) { ui.material = s.libName; ui.colour = linToHex(s.cur.c); ui.rough = s.cur.r; ui.metal = s.cur.m; ui.scale = s.cur.s; ui.box = !!s.cur.box; }
+  if (s) {
+    const m = s.cur;
+    Object.assign(ui, { material: s.libName, colour: linToHex(m.c), rough: m.r, metal: m.m, scale: m.s, box: !!m.box,
+      nstr: Math.abs(m.ns), flipG: m.ns < 0, rot: m.uv.rot, ou: m.uv.ou, ov: m.uv.ov, flipV: m.uv.flip });
+    for (const k of 'ARMN') ui['map' + k] = m[k] && m.use[k] ? 'On' : 'Off';
+  }
   ui.part = s ? s.name : '';
   [partCtl, matCtl, ...editCtls].forEach(c => { if (c) { c.updateDisplay(); s || c === partCtl ? c.enable() : c.disable(); } });
+  if (s && s.cur.box) uvOnly.forEach(c => c.disable());   // rotate / offset / flip act on the model's own UVs
 }
 function selectSlot(i) {
   sel = model && i >= 0 && i < model.slots.length ? i : -1;
   traceMat.uniforms.uSel.value = sel;
-  syncEdit(); setInfo(); reset();
+  syncEdit(); setInfo(); commitMaterials(); reset();
 }
 function assign(i, name) {
   const s = model.slots[i];
   const src = name === 'Original' ? s.orig : LIB.find(m => m.name === name);
   if (!src) return;
   s.cur = clone(src); s.libName = name;
-  if (name !== 'Original' && !src.la && !src.lo && !src.ln) s.cur.box = 1;
-  commitMaterials(); syncEdit();
+  if (name !== 'Original' && !hasMaps(src)) s.cur.box = 1;
+  if (ui.similar && i === sel) changed(); else commitMaterials();
+  syncEdit();
 }
-const edit = (k, f) => v => { if (sel < 0) return; f(model.slots[sel].cur, v); commitMaterials(); };
+const edit = (k, f) => v => { if (sel < 0) return; f(model.slots[sel].cur, v); changed(); };
 partCtl = mf.add(ui, 'part', ['']).name('Part');
 matCtl = mf.add(ui, 'material', ['Original']).name('Material');
 editCtls.push(
   mf.addColor(ui, 'colour').name('Colour').onChange(edit('c', (m, v) => { m.c = hexToLin(v); })),
   mf.add(ui, 'rough', 0.02, 1, 0.01).name('Roughness').onChange(edit('r', (m, v) => { m.r = v; })),
-  mf.add(ui, 'metal', 0, 1, 0.01).name('Metalness').onChange(edit('m', (m, v) => { m.m = v; })),
-  mf.add(ui, 'scale', 0.05, 20, 0.05).name('Scale').onChange(edit('s', (m, v) => { m.s = v; })),
-  mf.add(ui, 'box').name('Box mapping').onChange(edit('box', (m, v) => { m.box = v ? 1 : 0; }))
+  mf.add(ui, 'metal', 0, 1, 0.01).name('Metalness').onChange(edit('m', (m, v) => { m.m = v; }))
 );
+/* maps: switch each one off, or load a replacement image for it */
+const mapsF = mf.addFolder('Maps');
+const pickMap = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+let pickMapKind = '';
+pickMap.addEventListener('change', async () => {
+  const f = pickMap.files[0]; pickMap.value = '';
+  if (f && sel >= 0 && await filesToMaps(model.slots[sel].cur, [f], pickMapKind)) { changed(); syncEdit(); }
+});
+for (const [k, label, kind] of [['A', 'Colour map', 'albedo'], ['R', 'Roughness map', 'rough'], ['M', 'Metalness map', 'metal'], ['N', 'Normal map', 'normal']]) {
+  editCtls.push(mapsF.add(ui, 'map' + k, ['Off', 'On', 'Load…']).name(label).onChange(v => {
+    if (sel < 0) return;
+    const m = model.slots[sel].cur;
+    if (v === 'Load…') { pickMapKind = kind; pickMap.click(); }
+    else { m.use[k] = v === 'On'; changed(); }
+    syncEdit();
+  }));
+}
+editCtls.push(
+  mapsF.add(ui, 'nstr', 0, 3, 0.01).name('Normal strength').onChange(edit('ns', (m, v) => { m.ns = m.ns < 0 ? -v : v; })),
+  mapsF.add(ui, 'flipG').name('Flip normal green').onChange(edit('ns', (m, v) => { m.ns = v ? -Math.abs(m.ns) : Math.abs(m.ns); }))
+);
+const uvF = mf.addFolder('Mapping');
+editCtls.push(
+  uvF.add(ui, 'box').name('Box mapping').onChange(edit('box', (m, v) => { m.box = v ? 1 : 0; })),
+  uvF.add(ui, 'scale', 0.05, 20, 0.05).name('Scale').onChange(edit('s', (m, v) => { m.s = v; })),
+  uvF.add(ui, 'rot', -180, 180, 1).name('Rotate').onChange(edit('uv', (m, v) => { m.uv.rot = v; })),
+  uvF.add(ui, 'ou', -1, 1, 0.005).name('Offset U').onChange(edit('uv', (m, v) => { m.uv.ou = v; })),
+  uvF.add(ui, 'ov', -1, 1, 0.005).name('Offset V').onChange(edit('uv', (m, v) => { m.uv.ov = v; })),
+  uvF.add(ui, 'flipV').name('Flip V').onChange(edit('uv', (m, v) => { m.uv.flip = v; }))
+);
+uvOnly.push(...editCtls.slice(-4));
+uvF.controllers[0].onChange(v => { edit('box', m => { m.box = v ? 1 : 0; })(v); syncEdit(); });
+uvF.close();
+mf.add(ui, 'similar').name('Apply to similar parts').onChange(() => { commitMaterials(); setInfo(); });
 editCtls.push(mf.add({ all: () => { if (sel < 0) return; const src = model.slots[sel]; model.slots.forEach(s => { s.cur = clone(src.cur); s.libName = src.libName; }); commitMaterials(); } }, 'all').name('Apply to all parts'));
 const pickTex = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true });
 pickTex.addEventListener('change', () => pickTex.files.length && loadTextureSet(pickTex.files));
@@ -1257,7 +1381,8 @@ if (innerWidth < 700) gui.close();
 
 const spp = document.getElementById('spp'), info = document.getElementById('info');
 function setInfo() {
-  info.textContent = model ? `${model.name} · ${model.tris.toLocaleString()} triangles${sel >= 0 ? ' · ' + model.slots[sel].name : ''}` : '';
+  const n = linked().length;
+  info.textContent = model ? `${model.name} · ${model.tris.toLocaleString()} triangles${sel >= 0 ? ' · ' + model.slots[sel].name + (n > 1 ? ` + ${n - 1} similar` : '') : ''}` : '';
 }
 const col = new THREE.Color();
 const clock = new THREE.Clock();
