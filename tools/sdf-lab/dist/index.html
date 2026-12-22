@@ -820,7 +820,7 @@ const floatTex = (data, w, h) => {
   const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
   t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
 };
-const MAX_SLOTS = 256;
+const MAX_SLOTS = Math.min(2048, Math.floor(renderer.capabilities.maxTextureSize / 6));   // material slots across all models
 const ROWS = 6;                       // texels per material slot, see trace shader
 const matData = new Float32Array(MAX_SLOTS * ROWS * 4);
 const matTex = floatTex(matData, MAX_SLOTS * ROWS, 1);
@@ -960,6 +960,7 @@ function commitMaterials() {
   for (const l of lays) for (const k of ['la', 'lo', 'ln']) if (l[k] && !used.includes(l[k])) used.push(l[k]);
   uploadLayers(used);
   model.slots.forEach((s, i) => {
+    if (i >= MAX_SLOTS) return;
     const m = s.cur, l = lays[i], u = m.uv, o = i * ROWS * 4, idx = x => x ? used.indexOf(x) : -1;
     matData.set([m.c[0], m.c[1], m.c[2], m.r, m.m, idx(l.la), idx(l.lo), idx(l.ln), m.pat, m.s, m.ns, m.box ? 1 : 0, m.c2[0], m.c2[1], m.c2[2], m.s,
       u.ou, u.ov, u.rot * Math.PI / 180, u.flip ? 1 : 0, u.ru, u.rv, hl.includes(i) && P.highlight ? 1 : 0, 0], o);

@@ -1,7 +1,7 @@
 id: sdf-lab
 name: SDF Photoreal Lab
 description: Raymarched SDF scene in three.js with PBR, path tracing, HDRI lighting, model import (GLB, OBJ, STL) and a PBR material library.
-version: 1.7.0
+version: 1.7.1
 language: javascript
 kind: static
 dist: dist
